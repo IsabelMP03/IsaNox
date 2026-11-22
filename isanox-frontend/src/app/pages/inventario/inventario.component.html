@@ -1,0 +1,287 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Inventario de Productos</h1>
+    <p class="page-subtitle">
+      Control de existencias, costos por pieza calculados automáticamente y alertas de reabastecimiento.
+    </p>
+  </div>
+  <button type="button" class="btn btn-primary" (click)="abrirModalNuevo()">
+    + Agregar Producto
+  </button>
+</div>
+
+@if (feedback(); as msg) {
+  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
+    <span>{{ msg.text }}</span>
+    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
+  </div>
+}
+
+<!-- Tarjetas resumen arriba -->
+@if (resumen(); as r) {
+  <section class="kpi-grid">
+    <article class="kpi-card">
+      <span class="kpi-label">Costo de Existencias</span>
+      <span class="kpi-value">{{ r.costo_existencias | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">
+        {{ r.piezas_disponibles }} disp. · {{ r.piezas_apartadas }} apartadas · {{ r.piezas_vendidas }} vendidas
+      </span>
+    </article>
+
+    <article class="kpi-card">
+      <span class="kpi-label">Valor Potencial de Venta</span>
+      <span class="kpi-value">{{ r.valor_potencial_venta | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">{{ r.total_productos }} productos registrados</span>
+    </article>
+
+    <article class="kpi-card highlight">
+      <span class="kpi-label">Ganancia Potencial</span>
+      <span class="kpi-value">{{ r.ganancia_potencial | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Valor potencial menos costo de existencias</span>
+    </article>
+  </section>
+}
+
+<!-- Barra de búsqueda y filtros -->
+<section class="card toolbar-card">
+  <div class="toolbar">
+    <div class="filter-pills">
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="filtro() === 'todos'"
+        (click)="filtro.set('todos')"
+      >
+        Todos ({{ alertas().total }})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="filtro() === 'stock_bajo'"
+        (click)="filtro.set('stock_bajo')"
+      >
+        Stock bajo ≤ 2 ({{ alertas().stockBajo }})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="filtro() === 'costo_cero'"
+        (click)="filtro.set('costo_cero')"
+      >
+        Costo en $0 ({{ alertas().costoCero }})
+      </button>
+    </div>
+
+    <div class="search-box">
+      <input
+        type="text"
+        class="form-control"
+        placeholder="Buscar cosmético o presentación..."
+        [ngModel]="busqueda()"
+        (ngModelChange)="busqueda.set($event)"
+      />
+    </div>
+  </div>
+</section>
+
+<!-- Tabla de productos -->
+<section class="card">
+  @if (loading()) {
+    <div class="empty-state">Cargando inventario...</div>
+  } @else if (productosFiltrados().length === 0) {
+    <div class="empty-state">No se encontraron productos con el criterio actual.</div>
+  } @else {
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th class="text-right">Precio Público</th>
+            <th class="text-right">Paquete</th>
+            <th class="text-right">Costo / Pieza</th>
+            <th class="text-right">Margen</th>
+            <th class="text-center">Disponibles</th>
+            <th class="text-center">Apartadas</th>
+            <th class="text-center">Vendidas</th>
+            <th>Alertas</th>
+            <th class="text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (prod of productosFiltrados(); track prod.id) {
+            <tr [class.row-alert]="prod.costo_por_pieza <= 0 || prod.piezas_disponibles <= 2">
+              <td>
+                <div class="prod-name">{{ prod.nombre }}</div>
+                <div class="prod-pres">{{ prod.presentacion || 'Sin presentación' }}</div>
+              </td>
+              <td class="text-right">
+                <strong>{{ prod.precio_publico | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+              </td>
+              <td class="text-right pkg-cell">
+                {{ prod.precio_paquete | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                <span>({{ prod.piezas_por_paquete }} pzas)</span>
+              </td>
+              <td class="text-right">
+                <span [class.zero-cost-text]="prod.costo_por_pieza <= 0">
+                  {{ prod.costo_por_pieza | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                </span>
+              </td>
+              <td class="text-right margin-cell">
+                {{ prod.precio_publico - prod.costo_por_pieza | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="text-center">
+                <span
+                  class="stock-badge"
+                  [class.stock-out]="prod.piezas_disponibles === 0"
+                  [class.stock-low]="prod.piezas_disponibles > 0 && prod.piezas_disponibles <= 2"
+                  [class.stock-ok]="prod.piezas_disponibles > 2"
+                >
+                  {{ prod.piezas_disponibles }}
+                </span>
+              </td>
+              <td class="text-center">{{ prod.piezas_apartadas }}</td>
+              <td class="text-center">{{ prod.piezas_vendidas }}</td>
+              <td>
+                <div class="alerts-stack">
+                  @if (prod.costo_por_pieza <= 0) {
+                    <span class="badge badge-danger">Costo $0</span>
+                  }
+                  @if (prod.piezas_disponibles === 0) {
+                    <span class="badge badge-danger">Agotado</span>
+                  } @else if (prod.piezas_disponibles <= 2) {
+                    <span class="badge badge-warning">Stock bajo</span>
+                  }
+                  @if (prod.costo_por_pieza > 0 && prod.piezas_disponibles > 2) {
+                    <span class="badge badge-success">Óptimo</span>
+                  }
+                </div>
+              </td>
+              <td class="text-right">
+                <button type="button" class="btn btn-secondary btn-sm" (click)="abrirModalEditar(prod)">
+                  Editar
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Modal Agregar / Editar Producto -->
+@if (showModal()) {
+  <div class="modal-backdrop" (click)="cerrarModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>{{ editingProduct() ? 'Editar Producto' : 'Agregar Nuevo Producto' }}</h3>
+        <button type="button" class="modal-close" (click)="cerrarModal()">×</button>
+      </div>
+
+      <div class="modal-body">
+        @if (modalError(); as err) {
+          <div class="alert alert-error">{{ err }}</div>
+        }
+
+        <div class="form-group">
+          <label class="form-label" for="prodNombre">Nombre del producto *</label>
+          <input
+            id="prodNombre"
+            type="text"
+            class="form-control"
+            placeholder="Ej. Gloss mágico cereza"
+            [ngModel]="formNombre()"
+            (ngModelChange)="formNombre.set($event)"
+          />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="prodPres">Presentación</label>
+            <input
+              id="prodPres"
+              type="text"
+              class="form-control"
+              placeholder="Paquete completo / Docena"
+              [ngModel]="formPresentacion()"
+              (ngModelChange)="formPresentacion.set($event)"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="prodPrecioPub">Precio al público ($) *</label>
+            <input
+              id="prodPrecioPub"
+              type="number"
+              min="0"
+              step="0.5"
+              class="form-control"
+              [ngModel]="formPrecioPublico()"
+              (ngModelChange)="formPrecioPublico.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label class="form-label" for="prodPrecioPaq">Precio paquete ($)</label>
+            <input
+              id="prodPrecioPaq"
+              type="number"
+              min="0"
+              step="0.5"
+              class="form-control"
+              [ngModel]="formPrecioPaquete()"
+              (ngModelChange)="formPrecioPaquete.set($event)"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="prodPzasPaq">Piezas / paquete *</label>
+            <input
+              id="prodPzasPaq"
+              type="number"
+              min="1"
+              class="form-control"
+              [ngModel]="formPiezasPorPaquete()"
+              (ngModelChange)="formPiezasPorPaquete.set($event)"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="prodStock">Stock disponible</label>
+            <input
+              id="prodStock"
+              type="number"
+              min="0"
+              class="form-control"
+              [ngModel]="formPiezasDisponibles()"
+              (ngModelChange)="formPiezasDisponibles.set($event)"
+            />
+          </div>
+        </div>
+
+        <!-- Previsualización del costo calculado -->
+        <div class="cost-preview">
+          <div>
+            <span>Costo calculado por pieza:</span>
+            <strong>{{ costoPiezaPreview() | currency: 'MXN' : 'symbol-narrow' : '1.2-4' }}</strong>
+          </div>
+          <div>
+            <span>Ganancia bruta por pieza:</span>
+            <strong [class.positive-margin]="margenPiezaPreview() > 0">
+              {{ margenPiezaPreview() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModal()">Cancelar</button>
+        <button type="button" class="btn btn-primary" (click)="guardarProducto()" [disabled]="saving()">
+          {{ saving() ? 'Guardando...' : editingProduct() ? 'Guardar Cambios' : 'Crear Producto' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

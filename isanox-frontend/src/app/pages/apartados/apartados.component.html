@@ -1,0 +1,843 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Punto de Venta &amp; Apartados</h1>
+    <p class="page-subtitle">
+      Vista unificada por clienta. Haz clic en una clienta para ver sus pedidos y en cada pedido para ver su detalle.
+    </p>
+  </div>
+  <button type="button" class="btn btn-primary" (click)="abrirModalNuevo()">
+    + Nuevo Apartado / Venta
+  </button>
+</div>
+
+@if (feedback(); as msg) {
+  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
+    <span>{{ msg.text }}</span>
+    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
+  </div>
+}
+
+<!-- Resumen superior -->
+<section class="kpi-grid">
+  <article class="kpi-card highlight">
+    <span class="kpi-label">Total Por Cobrar</span>
+    <span class="kpi-value">
+      {{ resumen().saldoTotalPendiente | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+    </span>
+    <span class="kpi-helper">
+      {{ resumen().clientasConAdeudo }} clientas con saldo · {{ resumen().pedidosPendientes }} apartados pendientes
+    </span>
+  </article>
+
+  <article class="kpi-card">
+    <span class="kpi-label">Pedidos Liquidados</span>
+    <span class="kpi-value">{{ resumen().pedidosLiquidados }}</span>
+    <span class="kpi-helper">{{ resumen().clientasAlCorriente }} clientas al corriente</span>
+  </article>
+
+  <article class="kpi-card">
+    <span class="kpi-label">Clientas Registradas</span>
+    <span class="kpi-value">{{ resumen().totalClientas }}</span>
+    <span class="kpi-helper">Perfiles homologados sin duplicados</span>
+  </article>
+</section>
+
+<!-- Barra de filtros y búsqueda -->
+<section class="card toolbar-card">
+  <div class="toolbar">
+    <div class="filter-pills">
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="filtro() === 'todas'"
+        (click)="filtro.set('todas')"
+      >
+        Todas ({{ resumen().totalClientas }})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="filtro() === 'pendientes'"
+        (click)="filtro.set('pendientes')"
+      >
+        Solo con adeudo ({{ resumen().clientasConAdeudo }})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="filtro() === 'al_corriente'"
+        (click)="filtro.set('al_corriente')"
+      >
+        Al corriente ({{ resumen().clientasAlCorriente }})
+      </button>
+    </div>
+
+    <div class="search-box">
+      <input
+        type="text"
+        class="form-control"
+        placeholder="Buscar por clienta, producto o #pedido..."
+        [ngModel]="busqueda()"
+        (ngModelChange)="busqueda.set($event)"
+      />
+    </div>
+  </div>
+</section>
+
+<!-- =======================================================
+     ACORDEÓN DE 2 NIVELES: 1 TARJETA POR CLIENTA
+     ======================================================= -->
+@if (loading()) {
+  <div class="card empty-state">Cargando clientas y apartados...</div>
+} @else if (clientasFiltradas().length === 0) {
+  <div class="card empty-state">
+    No hay clientas que coincidan con el filtro o búsqueda actual.
+  </div>
+} @else {
+  <section class="clients-accordion">
+    @for (clienta of clientasFiltradas(); track clienta.id) {
+      <article
+        class="client-card"
+        [class.expanded]="expandedClientaId() === clienta.id"
+        [class.has-debt]="clienta.saldo_pendiente_total > 0"
+      >
+        <!-- NIVEL 1: ENCABEZADO COLAPSADO DE LA CLIENTA -->
+        <div
+          class="client-header"
+          role="button"
+          tabindex="0"
+          (click)="toggleClienta(clienta.id)"
+          (keydown.enter)="toggleClienta(clienta.id)"
+          (keydown.space)="toggleClienta(clienta.id); $event.preventDefault()"
+        >
+          <div class="client-identity">
+            <div class="client-avatar" [class.debt-avatar]="clienta.saldo_pendiente_total > 0">
+              {{ getIniciales(clienta.nombre) }}
+            </div>
+            <div class="client-info">
+              <div class="client-name-row">
+                <h3 class="client-name">{{ clienta.nombre }}</h3>
+                @if (clienta.telefono) {
+                  <span class="client-phone">{{ clienta.telefono }}</span>
+                }
+              </div>
+              <div class="client-summary">
+                <span>{{ getResumenPedidosTexto(clienta) }}</span>
+                <span class="dot-sep">·</span>
+                <span class="client-history-total">
+                  Histórico: {{ clienta.total_historico_comprado | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="client-right">
+            @if (clienta.saldo_pendiente_total > 0) {
+              <div class="debt-pill">
+                <span class="debt-pill-label">Saldo pendiente</span>
+                <strong>{{ clienta.saldo_pendiente_total | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+              </div>
+            } @else {
+              <span class="badge badge-success">Al corriente</span>
+            }
+
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="abrirModalNuevo(clienta, $event)"
+            >
+              + Nuevo Pedido
+            </button>
+
+            <span class="chevron" [class.rotated]="expandedClientaId() === clienta.id" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </span>
+          </div>
+        </div>
+
+        <!-- PRIMER DESPLIEGUE: LISTA RESUMIDA DE TODOS SUS PEDIDOS -->
+        @if (expandedClientaId() === clienta.id) {
+          <div class="client-orders-panel">
+            @if (clienta.pedidos.length === 0) {
+              <div class="empty-orders">Esta clienta aún no tiene pedidos registrados.</div>
+            } @else {
+              @for (pedido of clienta.pedidos; track pedido.id) {
+                <div
+                  class="order-accordion-item"
+                  [class.open]="expandedOrderId() === pedido.id"
+                  [class.cancelled]="pedido.estado === 'Cancelado'"
+                >
+                  <!-- Fila resumida del pedido -->
+                  <div
+                    class="order-summary-row"
+                    role="button"
+                    tabindex="0"
+                    (click)="togglePedido(pedido.id, $event)"
+                    (keydown.enter)="togglePedido(pedido.id, $event)"
+                  >
+                    <div class="order-summary-left">
+                      <span class="order-num">Pedido #{{ pedido.id }}</span>
+                      <span class="dot-sep">·</span>
+                      <span class="order-date">{{ formatFechaCorta(pedido.fecha_creacion) }}</span>
+                      <span
+                        class="badge"
+                        [class.badge-warning]="pedido.estado === 'Pendiente'"
+                        [class.badge-success]="pedido.estado === 'Liquidado'"
+                        [class.badge-danger]="pedido.estado === 'Cancelado'"
+                      >
+                        {{ pedido.estado }}
+                      </span>
+                      <span class="order-items-count">
+                        {{ pedido.items.length }} {{ pedido.items.length === 1 ? 'producto' : 'productos' }}
+                      </span>
+                    </div>
+
+                    <div class="order-summary-right">
+                      <span class="order-total-inline">
+                        Total: <strong>{{ pedido.total_orden | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                      </span>
+                      @if (pedido.saldo_pendiente > 0) {
+                        <span class="order-debt-inline">
+                          Debe: <strong>{{ pedido.saldo_pendiente | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                        </span>
+                      }
+                      <span class="chevron-sm" [class.rotated]="expandedOrderId() === pedido.id" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                          <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- SEGUNDO DESPLIEGUE: DETALLE COMPLETO DEL PEDIDO -->
+                  @if (expandedOrderId() === pedido.id) {
+                    <div class="order-detail-body">
+                      @if (pedido.fecha_limite || pedido.observaciones) {
+                        <div class="order-extra-meta">
+                          @if (pedido.fecha_limite) {
+                            <span>Fecha límite: <strong>{{ pedido.fecha_limite }}</strong></span>
+                          }
+                          @if (pedido.observaciones) {
+                            <span>Nota: <em>{{ pedido.observaciones }}</em></span>
+                          }
+                        </div>
+                      }
+
+                      <div class="detail-columns">
+                        <!-- Desglose de productos -->
+                        <div class="detail-box">
+                          <div class="detail-box-title">Productos del pedido</div>
+                          @for (item of pedido.items; track item.id) {
+                            <div class="detail-line">
+                              <span>
+                                <strong>{{ item.cantidad }}×</strong>
+                                {{ item.product?.nombre || 'Producto #' + item.product_id }}
+                                <small class="unit-price">
+                                  ({{ item.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} c/u)
+                                </small>
+                              </span>
+                              <strong class="line-amount">
+                                {{ item.subtotal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                              </strong>
+                            </div>
+                          }
+                        </div>
+
+                        <!-- Historial de abonos -->
+                        <div class="detail-box">
+                          <div class="detail-box-title">
+                            Historial de abonos ({{ pedido.payments.length }})
+                          </div>
+                          @if (pedido.payments.length === 0) {
+                            <div class="no-payments">Sin abonos registrados todavía.</div>
+                          } @else {
+                            @for (pago of pedido.payments; track pago.id) {
+                              <div class="detail-line">
+                                <span>{{ pago.fecha }} · {{ pago.notas || 'Abono' }}</span>
+                                <strong class="paid-text">
+                                  {{ pago.monto | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                                </strong>
+                              </div>
+                            }
+                          }
+                        </div>
+                      </div>
+
+                      <!-- Barra de progreso financiera + acciones -->
+                      <div class="order-detail-footer">
+                        <div class="finance-progress-block">
+                          <div class="finance-numbers">
+                            <span>Total: <strong>{{ pedido.total_orden | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></span>
+                            <span>Pagado: <strong class="paid-text">{{ pedido.total_pagado | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></span>
+                            <span>
+                              Saldo:
+                              <strong [class.pending-balance]="pedido.saldo_pendiente > 0">
+                                {{ pedido.saldo_pendiente | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                              </strong>
+                            </span>
+                            <span class="pct-label">{{ getPorcentajePagado(pedido) }}%</span>
+                          </div>
+                          <div class="progress-bar-wrap">
+                            <div class="progress-bar-fill" [style.width.%]="getPorcentajePagado(pedido)"></div>
+                          </div>
+                        </div>
+
+                        @if (pedido.estado === 'Pendiente') {
+                          <div class="action-group">
+                            <button
+                              type="button"
+                              class="btn btn-danger btn-sm"
+                              (click)="pedirCancelacion(pedido, $event)"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-sm"
+                              (click)="abrirModalAgregarProductos(pedido, $event)"
+                            >
+                              + Productos
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-primary btn-sm"
+                              (click)="abrirModalAbono(pedido, $event)"
+                            >
+                              Registrar Abono
+                            </button>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            }
+          </div>
+        }
+      </article>
+    }
+  </section>
+}
+
+<!-- =======================================================
+     MODAL: NUEVO APARTADO / VENTA DE CONTADO
+     ======================================================= -->
+@if (showNewOrderModal()) {
+  <div class="modal-backdrop" (click)="cerrarModalNuevo()">
+    <div class="modal-card modal-lg" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Nuevo Apartado o Venta de Contado</h3>
+        <button type="button" class="modal-close" (click)="cerrarModalNuevo()">×</button>
+      </div>
+
+      <div class="modal-body">
+        @if (orderError(); as err) {
+          <div class="alert alert-error">{{ err }}</div>
+        }
+
+        <!-- Datos de clienta con autocompletado y detección de perfil -->
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label class="form-label" for="clienteNombre">Nombre de la clienta *</label>
+            <input
+              id="clienteNombre"
+              type="text"
+              list="clientasList"
+              autocomplete="off"
+              class="form-control"
+              placeholder="Selecciona o escribe el nombre..."
+              [ngModel]="clienteNombre()"
+              (ngModelChange)="onClienteNombreChange($event)"
+            />
+            <datalist id="clientasList">
+              @for (c of clientasExistentes(); track c.id) {
+                <option [value]="c.nombre"></option>
+              }
+            </datalist>
+            @if (clienteNombre().trim()) {
+              @if (clientaCoincidente(); as match) {
+                <small class="match-hint existing">
+                  ✓ Se asignará al perfil existente de <strong>{{ match.nombre }}</strong>
+                </small>
+              } @else {
+                <small class="match-hint new-client">
+                  ✦ Se creará una nueva clienta
+                </small>
+              }
+            }
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="clienteTelefono">Teléfono (opcional)</label>
+            <input
+              id="clienteTelefono"
+              type="text"
+              class="form-control"
+              placeholder="10 dígitos"
+              [ngModel]="clienteTelefono()"
+              (ngModelChange)="clienteTelefono.set($event)"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="fechaLimite">Fecha límite apartado</label>
+            <input
+              id="fechaLimite"
+              type="date"
+              class="form-control"
+              [ngModel]="fechaLimite()"
+              (ngModelChange)="fechaLimite.set($event)"
+            />
+          </div>
+        </div>
+
+        <!-- Buscador de productos con validación de stock -->
+        <div class="product-picker">
+          <label class="form-label" for="buscarProd">Buscar y agregar productos con stock disponible</label>
+          <input
+            id="buscarProd"
+            type="text"
+            class="form-control"
+            placeholder="Escribe el nombre del cosmético..."
+            [ngModel]="buscadorProducto()"
+            (ngModelChange)="buscadorProducto.set($event)"
+          />
+
+          <div class="picker-results">
+            @for (prod of productosDisponiblesBuscados(); track prod.id) {
+              <button
+                type="button"
+                class="picker-item"
+                (click)="agregarAlCarrito(prod)"
+              >
+                <div class="picker-item-info">
+                  <strong>{{ prod.nombre }}</strong>
+                  <span>Stock: {{ prod.piezas_disponibles }} pzas</span>
+                </div>
+                <span class="picker-price">
+                  {{ prod.precio_publico | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} +
+                </span>
+              </button>
+            } @empty {
+              <div class="picker-empty">No hay productos con stock disponible para esa búsqueda.</div>
+            }
+          </div>
+        </div>
+
+        <!-- Carrito -->
+        <div class="cart-section">
+          <div class="cart-header">
+            <span class="form-label">Productos seleccionados ({{ carrito().length }})</span>
+          </div>
+
+          @if (carrito().length === 0) {
+            <div class="cart-empty">Haz clic en un producto arriba para añadirlo al pedido.</div>
+          } @else {
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th class="text-center">Cant.</th>
+                    <th class="text-right">Precio Unit. ($)</th>
+                    <th class="text-right">Subtotal</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of carrito(); track item.product.id) {
+                    <tr>
+                      <td>
+                        <strong>{{ item.product.nombre }}</strong>
+                        <div class="stock-sub">Disp: {{ item.product.piezas_disponibles }}</div>
+                      </td>
+                      <td class="text-center">
+                        <input
+                          type="number"
+                          min="1"
+                          [max]="item.product.piezas_disponibles"
+                          class="qty-input"
+                          [ngModel]="item.cantidad"
+                          (ngModelChange)="actualizarCantidad(item.product.id, $event)"
+                        />
+                      </td>
+                      <td class="text-right">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          class="price-input"
+                          [ngModel]="item.precio_unitario"
+                          (ngModelChange)="actualizarPrecioUnitario(item.product.id, $event)"
+                        />
+                      </td>
+                      <td class="text-right">
+                        <strong>{{ item.cantidad * item.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                      </td>
+                      <td class="text-right">
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-sm"
+                          (click)="quitarDelCarrito(item.product.id)"
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        <!-- Pago / Anticipo -->
+        <div class="checkout-box">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="anticipoInput">Anticipo / Pago inicial ($)</label>
+              <div class="anticipo-row">
+                <input
+                  id="anticipoInput"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  class="form-control"
+                  [ngModel]="anticipo()"
+                  (ngModelChange)="anticipo.set($event)"
+                />
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  (click)="marcarVentaDeContado()"
+                  [disabled]="totalCarrito() === 0"
+                >
+                  Contado (100%)
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="obsInput">Observaciones</label>
+              <input
+                id="obsInput"
+                type="text"
+                class="form-control"
+                placeholder="Ej. Entrega el viernes"
+                [ngModel]="observaciones()"
+                (ngModelChange)="observaciones.set($event)"
+              />
+            </div>
+          </div>
+
+          <div class="checkout-totals">
+            <div>
+              <span>Total pedido:</span>
+              <strong>{{ totalCarrito() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+            <div>
+              <span>Saldo pendiente:</span>
+              <strong [class.pending-balance]="saldoEstimado() > 0">
+                {{ saldoEstimado() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
+            </div>
+            <span class="badge" [class.badge-success]="saldoEstimado() === 0 && totalCarrito() > 0" [class.badge-warning]="saldoEstimado() > 0">
+              {{ saldoEstimado() === 0 && totalCarrito() > 0 ? 'Se liquidará al crear' : 'Quedará como Apartado Pendiente' }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalNuevo()">Cancelar</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="guardarNuevaOrden()"
+          [disabled]="submittingOrder() || carrito().length === 0"
+        >
+          {{ submittingOrder() ? 'Registrando...' : 'Guardar Pedido' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- =======================================================
+     MODAL: REGISTRAR ABONO
+     ======================================================= -->
+@if (abonoTarget(); as orden) {
+  <div class="modal-backdrop" (click)="cerrarModalAbono()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Registrar Abono — {{ orden.customer?.nombre }} (#{{ orden.id }})</h3>
+        <button type="button" class="modal-close" (click)="cerrarModalAbono()">×</button>
+      </div>
+
+      <div class="modal-body">
+        @if (abonoError(); as err) {
+          <div class="alert alert-error">{{ err }}</div>
+        }
+
+        <div class="alert alert-info">
+          <span>Saldo pendiente actual:</span>
+          <strong>{{ orden.saldo_pendiente | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="abonoMonto">Monto del abono ($) *</label>
+            <input
+              id="abonoMonto"
+              type="number"
+              min="0.5"
+              step="0.5"
+              class="form-control"
+              [ngModel]="abonoMonto()"
+              (ngModelChange)="abonoMonto.set($event)"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="abonoFecha">Fecha del cobro</label>
+            <input
+              id="abonoFecha"
+              type="date"
+              class="form-control"
+              [ngModel]="abonoFecha()"
+              (ngModelChange)="abonoFecha.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="abonoNotas">Notas (opcional)</label>
+          <input
+            id="abonoNotas"
+            type="text"
+            class="form-control"
+            placeholder="Ej. Transferencia / Efectivo"
+            [ngModel]="abonoNotas()"
+            (ngModelChange)="abonoNotas.set($event)"
+          />
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          (click)="abonoMonto.set(orden.saldo_pendiente)"
+        >
+          Liquidar saldo completo
+        </button>
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalAbono()">Cancelar</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="confirmarAbono()"
+          [disabled]="submittingAbono()"
+        >
+          {{ submittingAbono() ? 'Guardando...' : 'Confirmar Abono' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- =======================================================
+     MODAL: CONFIRMAR CANCELACIÓN
+     ======================================================= -->
+@if (cancelTarget(); as orden) {
+  <div class="modal-backdrop" (click)="cancelTarget.set(null)">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Cancelar Pedido #{{ orden.id }}</h3>
+        <button type="button" class="modal-close" (click)="cancelTarget.set(null)">×</button>
+      </div>
+
+      <div class="modal-body">
+        <p>
+          ¿Confirmas que deseas cancelar el apartado de <strong>{{ orden.customer?.nombre }}</strong>?
+        </p>
+        <p class="cancel-hint">
+          El pedido pasará a estado <strong>Cancelado</strong> y todas sus piezas apartadas se devolverán automáticamente a <strong>piezas disponibles</strong> en el inventario.
+        </p>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cancelTarget.set(null)">Volver</button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          (click)="confirmarCancelacion()"
+          [disabled]="cancelling()"
+        >
+          {{ cancelling() ? 'Cancelando...' : 'Sí, Cancelar y Devolver Stock' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- =======================================================
+     MODAL: AGREGAR PRODUCTOS A APARTADO EXISTENTE
+     ======================================================= -->
+@if (addItemsTarget(); as orden) {
+  <div class="modal-backdrop" (click)="cerrarModalAgregarProductos()">
+    <div class="modal-card modal-lg" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Agregar Productos — {{ orden.customer?.nombre }} (#{{ orden.id }})</h3>
+        <button type="button" class="modal-close" (click)="cerrarModalAgregarProductos()">×</button>
+      </div>
+
+      <div class="modal-body">
+        @if (addItemsError(); as err) {
+          <div class="alert alert-error">{{ err }}</div>
+        }
+
+        <div class="alert alert-info">
+          <span>
+            Total actual: <strong>{{ orden.total_orden | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+            · Pagado: <strong>{{ orden.total_pagado | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+          </span>
+          <span>
+            Saldo actual: <strong>{{ orden.saldo_pendiente | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+          </span>
+        </div>
+
+        <div class="product-picker">
+          <label class="form-label" for="buscarProdExtra">Buscar productos con stock disponible</label>
+          <input
+            id="buscarProdExtra"
+            type="text"
+            class="form-control"
+            placeholder="Escribe el nombre del cosmético..."
+            [ngModel]="addItemsSearch()"
+            (ngModelChange)="addItemsSearch.set($event)"
+          />
+
+          <div class="picker-results">
+            @for (prod of productosParaAgregar(); track prod.id) {
+              <button
+                type="button"
+                class="picker-item"
+                (click)="agregarProductoExtra(prod)"
+              >
+                <div class="picker-item-info">
+                  <strong>{{ prod.nombre }}</strong>
+                  <span>Stock: {{ prod.piezas_disponibles }} pzas</span>
+                </div>
+                <span class="picker-price">
+                  {{ prod.precio_publico | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} +
+                </span>
+              </button>
+            } @empty {
+              <div class="picker-empty">No hay productos con stock disponible para esa búsqueda.</div>
+            }
+          </div>
+        </div>
+
+        <div class="cart-section">
+          <div class="cart-header">
+            <span class="form-label">Productos nuevos por sumar ({{ addItemsCart().length }})</span>
+          </div>
+
+          @if (addItemsCart().length === 0) {
+            <div class="cart-empty">Selecciona uno o más productos arriba para sumarlos a este apartado.</div>
+          } @else {
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th class="text-center">Cant.</th>
+                    <th class="text-right">Precio Unit. ($)</th>
+                    <th class="text-right">Subtotal</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of addItemsCart(); track item.product.id) {
+                    <tr>
+                      <td>
+                        <strong>{{ item.product.nombre }}</strong>
+                        <div class="stock-sub">Disp: {{ item.product.piezas_disponibles }}</div>
+                      </td>
+                      <td class="text-center">
+                        <input
+                          type="number"
+                          min="1"
+                          [max]="item.product.piezas_disponibles"
+                          class="qty-input"
+                          [ngModel]="item.cantidad"
+                          (ngModelChange)="actualizarCantidadExtra(item.product.id, $event)"
+                        />
+                      </td>
+                      <td class="text-right">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          class="price-input"
+                          [ngModel]="item.precio_unitario"
+                          (ngModelChange)="actualizarPrecioExtra(item.product.id, $event)"
+                        />
+                      </td>
+                      <td class="text-right">
+                        <strong>{{ item.cantidad * item.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                      </td>
+                      <td class="text-right">
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-sm"
+                          (click)="quitarProductoExtra(item.product.id)"
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        <div class="checkout-box">
+          <div class="checkout-totals">
+            <div>
+              <span>Se suma:</span>
+              <strong>+{{ subtotalExtra() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+            <div>
+              <span>Nuevo total:</span>
+              <strong>{{ nuevoTotalConExtra() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+            <div>
+              <span>Nuevo saldo pendiente:</span>
+              <strong class="pending-balance">
+                {{ nuevoSaldoConExtra() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalAgregarProductos()">Cancelar</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="confirmarAgregarProductos()"
+          [disabled]="submittingAddItems() || addItemsCart().length === 0"
+        >
+          {{ submittingAddItems() ? 'Guardando...' : 'Sumar al Apartado' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

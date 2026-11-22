@@ -1,0 +1,538 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Dashboard &amp; Corte Semanal</h1>
+    <p class="page-subtitle">Resumen visual de ventas, ganancia disponible y fondo acumulado para surtir.</p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn btn-secondary btn-sm" (click)="aplicarRangoRapido('actual')">
+      Esta semana
+    </button>
+    <button type="button" class="btn btn-secondary btn-sm" (click)="aplicarRangoRapido('pasada')">
+      Semana pasada
+    </button>
+    <button type="button" class="btn btn-secondary btn-sm" (click)="aplicarRangoRapido('mes')">
+      Mes actual
+    </button>
+  </div>
+</div>
+
+@if (feedback(); as msg) {
+  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
+    <span>{{ msg.text }}</span>
+    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
+  </div>
+}
+
+<!-- =======================================================
+     FILA SUPERIOR COMPACTA: ALCANCÍA + CONTROLES DEL CORTE
+     ======================================================= -->
+<section class="top-hero-grid">
+  <!-- Alcancía Acumulada para Surtir -->
+  <article class="alcancia-card">
+    <div class="alcancia-top">
+      <div class="alcancia-eyebrow">
+        <span class="alcancia-dot"></span>
+        <span>Fondo Independiente para Proveedor</span>
+      </div>
+      <h2 class="alcancia-title">Alcancía Acumulada para Surtir</h2>
+    </div>
+
+    @if (alcancia(); as alc) {
+      <div class="alcancia-amount">
+        {{ alc.saldo_disponible_para_surtir | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+      </div>
+      <div class="alcancia-breakdown">
+        <span>
+          Juntado ({{ alc.cortes_contabilizados || 0 }} {{ (alc.cortes_contabilizados || 0) === 1 ? 'corte' : 'cortes' }}):
+          <strong>{{ alc.total_acumulado_historico | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+        </span>
+        <span class="alcancia-minus">−</span>
+        <span>
+          Compras:
+          <strong>{{ alc.total_gastado_mercancia | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+        </span>
+      </div>
+    } @else if (loadingAlcancia()) {
+      <div class="alcancia-loading">Cargando alcancía...</div>
+    }
+
+    <div class="alcancia-footer">
+      <button type="button" class="btn btn-alcancia btn-sm" (click)="abrirModalCompra()">
+        + Registrar Compra de Mercancía
+      </button>
+    </div>
+  </article>
+
+  <!-- Controles Compactos del Corte -->
+  <article class="card controls-compact">
+    <div class="controls-row">
+      <div class="form-group">
+        <label class="form-label" for="inicioSemana">Desde</label>
+        <input
+          id="inicioSemana"
+          type="date"
+          class="form-control"
+          [ngModel]="inicioSemana()"
+          (ngModelChange)="inicioSemana.set($event); calcular()"
+        />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="finSemana">Hasta</label>
+        <input
+          id="finSemana"
+          type="date"
+          class="form-control"
+          [ngModel]="finSemana()"
+          (ngModelChange)="finSemana.set($event); calcular()"
+        />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="efectivoInicial" title="Se guarda por separado; nunca se suma a ventas">
+          Efectivo inicial ($)
+        </label>
+        <input
+          id="efectivoInicial"
+          type="number"
+          min="0"
+          step="0.5"
+          class="form-control"
+          [ngModel]="efectivoInicial()"
+          (ngModelChange)="efectivoInicial.set($event); calcular()"
+          placeholder="0"
+        />
+      </div>
+    </div>
+
+    <div class="controls-bottom">
+      <div class="stage-switch" role="group" aria-label="Selector de etapa">
+        <button
+          type="button"
+          class="stage-option"
+          [class.active]="etapa() === 1"
+          (click)="seleccionarEtapa(1)"
+        >
+          <strong>Etapa 1</strong>
+          <span>35/5/30/30</span>
+        </button>
+        <button
+          type="button"
+          class="stage-option"
+          [class.active]="etapa() === 2"
+          (click)="seleccionarEtapa(2)"
+        >
+          <strong>Etapa 2</strong>
+          <span>40/5/35/20</span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="btn btn-primary"
+        (click)="guardarCorte()"
+        [disabled]="savingCut() || loadingCalc()"
+      >
+        {{ savingCut() ? 'Guardando...' : 'Guardar Corte' }}
+      </button>
+    </div>
+  </article>
+</section>
+
+<!-- =======================================================
+     4 KPIS LIMPIOS DE LA SEMANA SELECCIONADA
+     ======================================================= -->
+@if (calculo(); as calc) {
+  <section class="kpi-grid">
+    <article class="kpi-card">
+      <span class="kpi-label">Ventas Cobradas</span>
+      <span class="kpi-value">{{ calc.ventas_cobradas | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Caja inicial aparte: {{ calc.efectivo_inicial_caja | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+    </article>
+
+    <article class="kpi-card">
+      <span class="kpi-label">Costo Vendido (COGS)</span>
+      <span class="kpi-value">{{ calc.costo_productos_vendidos | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Regresa íntegro a mercancía</span>
+    </article>
+
+    <article class="kpi-card">
+      <span class="kpi-label">Ganancia Disponible</span>
+      <span class="kpi-value">{{ calc.ganancia_disponible | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Gastos op.: {{ calc.gastos_del_negocio | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+    </article>
+
+    <article class="kpi-card highlight">
+      <span class="kpi-label">Volver a Invertir</span>
+      <span class="kpi-value">{{ calc.volver_a_invertir_con | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Costo + Reinversión ({{ calc.distribucion.reinversion | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }})</span>
+    </article>
+  </section>
+
+  <!-- =======================================================
+       GRÁFICAS VISUALES (2 COLUMNAS)
+       ======================================================= -->
+  <section class="charts-grid">
+    <!-- GRÁFICA 1: DONA INTERACTIVA DE DISTRIBUCIÓN -->
+    <article class="card chart-card">
+      <div class="card-title">
+        <span>Distribución de Ganancia</span>
+        <span class="badge badge-purple">Etapa {{ calc.etapa_aplicada }}</span>
+      </div>
+
+      <div class="donut-layout">
+        <div class="donut-wrapper">
+          <svg viewBox="0 0 200 200" class="donut-svg" aria-label="Gráfica de distribución de ganancia">
+            <!-- Anillo base -->
+            <circle
+              cx="100"
+              cy="100"
+              [attr.r]="donutRadius"
+              fill="none"
+              stroke="#EDE5F5"
+              stroke-width="24"
+            />
+            @if (calc.ganancia_disponible > 0) {
+              <g transform="rotate(-90 100 100)">
+                @for (slice of distribucionSlices(); track slice.label; let idx = $index) {
+                  <circle
+                    cx="100"
+                    cy="100"
+                    [attr.r]="donutRadius"
+                    fill="none"
+                    [attr.stroke]="slice.color"
+                    [attr.stroke-width]="hoveredSliceIndex() === idx ? 29 : 24"
+                    [attr.stroke-dasharray]="slice.dashArray"
+                    [attr.stroke-dashoffset]="slice.dashOffset"
+                    class="donut-slice"
+                    (mouseenter)="hoveredSliceIndex.set(idx)"
+                    (mouseleave)="hoveredSliceIndex.set(null)"
+                  />
+                }
+              </g>
+            }
+          </svg>
+
+          <!-- Texto dinámico en el centro de la dona -->
+          <div class="donut-center">
+            @if (activeSlice(); as active) {
+              <span class="donut-center-label">{{ active.shortLabel }} ({{ active.percent }}%)</span>
+              <strong class="donut-center-value">
+                {{ active.amount | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
+            } @else {
+              <span class="donut-center-label">Ganancia Disp.</span>
+              <strong class="donut-center-value">
+                {{ calc.ganancia_disponible | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
+            }
+          </div>
+        </div>
+
+        <!-- Leyenda interactiva limpia -->
+        <div class="donut-legend">
+          @for (slice of distribucionSlices(); track slice.label; let idx = $index) {
+            <div
+              class="legend-row"
+              [class.active]="hoveredSliceIndex() === idx"
+              (mouseenter)="hoveredSliceIndex.set(idx)"
+              (mouseleave)="hoveredSliceIndex.set(null)"
+            >
+              <div class="legend-left">
+                <span class="legend-dot" [style.backgroundColor]="slice.color"></span>
+                <div>
+                  <div class="legend-name">{{ slice.label }}</div>
+                  <div class="legend-sub">{{ slice.percent }}%</div>
+                </div>
+              </div>
+              <strong class="legend-amount">
+                {{ slice.amount | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
+            </div>
+          }
+        </div>
+      </div>
+    </article>
+
+    <!-- GRÁFICA 2: EVOLUCIÓN SEMANAL EN BARRAS AGRUPADAS -->
+    <article class="card chart-card">
+      <div class="card-title">
+        <span>Evolución Semanal</span>
+        <div class="bar-legend-inline">
+          <span><i class="swatch" style="background: #48395B"></i>Ventas</span>
+          <span><i class="swatch" style="background: #87749E"></i>Ganancia</span>
+          <span><i class="swatch" style="background: #C0AFD5"></i>Surtido</span>
+        </div>
+      </div>
+
+      @if (weeklyChartData(); as chart) {
+        @if (activeWeekBar(); as sel) {
+          <div class="bar-tooltip-strip">
+            <span class="strip-week">
+              <strong>{{ sel.isCurrent ? 'Semana en curso' : sel.rango }}</strong>
+            </span>
+            <div class="strip-metrics">
+              <span>Ventas: <strong>{{ sel.ventas | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></span>
+              <span>Ganancia: <strong>{{ sel.ganancia | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></span>
+              <span>Surtido: <strong>{{ sel.invertir | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></span>
+            </div>
+          </div>
+        }
+
+        <div class="bar-svg-wrap">
+          <svg
+            [attr.viewBox]="'0 0 ' + chartWidth + ' ' + chartHeight"
+            class="bar-svg"
+            aria-label="Gráfica comparativa semanal"
+          >
+            <!-- Líneas horizontales y etiquetas del eje Y -->
+            @for (gl of chart.gridLines; track gl.value) {
+              <line
+                [attr.x1]="plotLeft"
+                [attr.x2]="plotRight"
+                [attr.y1]="gl.y"
+                [attr.y2]="gl.y"
+                stroke="#EAE0F3"
+                stroke-width="1"
+              />
+              <text
+                [attr.x]="plotLeft - 8"
+                [attr.y]="gl.y + 4"
+                text-anchor="end"
+                class="axis-label"
+              >
+                ${{ gl.value }}
+              </text>
+            }
+
+            <!-- Grupos de barras por semana -->
+            @for (b of chart.bars; track b.key) {
+              <g
+                class="bar-group"
+                [class.is-active]="activeWeekBar()?.key === b.key"
+                (mouseenter)="hoveredWeekKey.set(b.key)"
+                (click)="hoveredWeekKey.set(b.key)"
+              >
+                <!-- Fondo suave al seleccionar/hover -->
+                <rect
+                  [attr.x]="b.xCenter - 32"
+                  [attr.y]="plotTop - 4"
+                  width="64"
+                  [attr.height]="plotBottom - plotTop + 8"
+                  rx="8"
+                  class="bar-hover-bg"
+                />
+
+                <!-- Barra 1: Ventas Cobradas -->
+                <rect
+                  [attr.x]="b.xCenter - 24"
+                  [attr.y]="plotBottom - b.ventasH"
+                  width="14"
+                  [attr.height]="b.ventasH"
+                  rx="4"
+                  fill="#48395B"
+                  [attr.opacity]="b.isCurrent ? 0.78 : 1"
+                />
+
+                <!-- Barra 2: Ganancia Disponible -->
+                <rect
+                  [attr.x]="b.xCenter - 7"
+                  [attr.y]="plotBottom - b.gananciaH"
+                  width="14"
+                  [attr.height]="b.gananciaH"
+                  rx="4"
+                  fill="#87749E"
+                  [attr.opacity]="b.isCurrent ? 0.78 : 1"
+                />
+
+                <!-- Barra 3: Volver a Invertir -->
+                <rect
+                  [attr.x]="b.xCenter + 10"
+                  [attr.y]="plotBottom - b.invertirH"
+                  width="14"
+                  [attr.height]="b.invertirH"
+                  rx="4"
+                  fill="#C0AFD5"
+                  [attr.opacity]="b.isCurrent ? 0.85 : 1"
+                />
+
+                <!-- Etiqueta eje X -->
+                <text
+                  [attr.x]="b.xCenter"
+                  [attr.y]="plotBottom + 18"
+                  text-anchor="middle"
+                  class="axis-week-label"
+                  [class.current-week-txt]="b.isCurrent"
+                >
+                  {{ b.label }}
+                </text>
+              </g>
+            }
+          </svg>
+        </div>
+      }
+    </article>
+  </section>
+} @else if (loadingCalc()) {
+  <div class="card empty-state">Calculando corte semanal...</div>
+}
+
+<!-- =======================================================
+     HISTORIAL COMPACTO (SIN SCROLL HORIZONTAL) + DESPLEGABLE
+     ======================================================= -->
+<section class="card history-card">
+  <div class="card-title">
+    <span>Historial de Cortes Guardados</span>
+    <span class="badge badge-lavender">{{ historial().length }} cortes · Clic para ver desglose</span>
+  </div>
+
+  @if (loadingHistorial()) {
+    <div class="empty-state">Cargando historial...</div>
+  } @else if (historial().length === 0) {
+    <div class="empty-state">Aún no hay cortes semanales guardados.</div>
+  } @else {
+    <div class="history-list">
+      @for (corte of historial(); track corte.id) {
+        <div class="history-item" [class.open]="expandedCutId() === corte.id">
+          <div
+            class="history-row"
+            role="button"
+            tabindex="0"
+            (click)="toggleCutDetail(corte.id)"
+            (keydown.enter)="toggleCutDetail(corte.id)"
+          >
+            <div class="history-week">
+              <strong>{{ formatShortDayMonth(corte.inicio_semana) }} – {{ formatShortDayMonth(corte.fin_semana) }}</strong>
+              <span class="badge" [class.badge-lavender]="corte.etapa === 1" [class.badge-purple]="corte.etapa === 2">
+                Etapa {{ corte.etapa }}
+              </span>
+            </div>
+
+            <div class="history-metrics">
+              <div class="hm-col">
+                <span>Ventas</span>
+                <strong>{{ corte.ventas_cobradas | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+              </div>
+              <div class="hm-col">
+                <span>Ganancia</span>
+                <strong class="text-accent">{{ corte.ganancia_disponible | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+              </div>
+              <div class="hm-col">
+                <span>Surtido</span>
+                <span class="reinvest-pill">{{ corte.volver_a_invertir_con | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+              </div>
+              <span class="row-chevron" [class.rotated]="expandedCutId() === corte.id">▾</span>
+            </div>
+          </div>
+
+          @if (expandedCutId() === corte.id) {
+            <div class="history-detail">
+              <div><span>Efectivo inicial</span><strong>{{ corte.efectivo_inicial | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></div>
+              <div><span>Costo vendido</span><strong>{{ corte.costo_productos_vendidos | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></div>
+              <div><span>Gastos op.</span><strong>{{ corte.gastos_negocio | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></div>
+              <div><span>Mi Retiro</span><strong>{{ corte.monto_mi_retiro | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></div>
+              <div><span>Mi Hermana</span><strong>{{ corte.monto_hermana | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></div>
+              <div><span>Reinversión</span><strong>{{ corte.monto_reinversion | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong></div>
+              <div>
+                <span>{{ corte.etapa === 1 ? 'Recuperación' : 'Ahorro' }}</span>
+                <strong>{{ corte.monto_recuperacion_o_ahorro | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+</section>
+
+<!-- Modal Rápido: Registrar Compra de Mercancía -->
+@if (showCompraModal()) {
+  <div class="modal-backdrop" (click)="cerrarModalCompra()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Registrar Compra de Mercancía</h3>
+        <button type="button" class="modal-close" (click)="cerrarModalCompra()">×</button>
+      </div>
+
+      <div class="modal-body">
+        @if (compraError(); as err) {
+          <div class="alert alert-error">{{ err }}</div>
+        }
+
+        @if (alcancia(); as alc) {
+          <div class="alert alert-info">
+            <span>Disponible actual en alcancía:</span>
+            <strong>{{ alc.saldo_disponible_para_surtir | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+          </div>
+        }
+
+        <div class="form-group">
+          <label class="form-label" for="compraConcepto">Concepto / Proveedor *</label>
+          <input
+            id="compraConcepto"
+            type="text"
+            class="form-control"
+            placeholder="Ej. Surtido de labiales y rimels con proveedor"
+            [ngModel]="compraConcepto()"
+            (ngModelChange)="compraConcepto.set($event)"
+          />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="compraCosto">Monto gastado ($) *</label>
+            <input
+              id="compraCosto"
+              type="number"
+              min="0.5"
+              step="0.5"
+              class="form-control"
+              placeholder="0.00"
+              [ngModel]="compraCosto()"
+              (ngModelChange)="compraCosto.set($event)"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="compraFecha">Fecha de compra</label>
+            <input
+              id="compraFecha"
+              type="date"
+              class="form-control"
+              [ngModel]="compraFecha()"
+              (ngModelChange)="compraFecha.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="compraCantidad">Detalle / Cantidad</label>
+          <input
+            id="compraCantidad"
+            type="text"
+            class="form-control"
+            placeholder="Ej. 4 docenas / 1 surtido"
+            [ngModel]="compraCantidad()"
+            (ngModelChange)="compraCantidad.set($event)"
+          />
+        </div>
+
+        <p class="modal-category-note">
+          Categoría asignada automáticamente: <strong>Compra de mercancía</strong> (se descuenta de la alcancía y no afecta la ganancia operativa semanal).
+        </p>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalCompra()">Cancelar</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="registrarCompraMercancia()"
+          [disabled]="savingCompra()"
+        >
+          {{ savingCompra() ? 'Registrando...' : 'Descontar de Alcancía' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

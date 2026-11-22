@@ -1,0 +1,75 @@
+.expenses-layout {
+  display: grid;
+  grid-template-columns: 370px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .expenses-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.expense-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.checkbox-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--color-moonlight-silver);
+  border: 1px solid var(--color-stardust);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.checkbox-card input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--color-mystic-purple);
+  cursor: pointer;
+}
+
+.checkbox-card strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--color-deep-plum);
+}
+
+.checkbox-card span {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}
+
+.submit-btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.history-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.history-search {
+  max-width: 320px;
+}
+
+.date-cell {
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.muted-cell {
+  color: var(--color-text-muted);
+}

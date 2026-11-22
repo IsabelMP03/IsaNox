@@ -1,0 +1,105 @@
+<div class="app-shell">
+  <!-- Barra superior solo en móvil -->
+  <header class="mobile-topbar">
+    <button type="button" class="menu-toggle" (click)="toggleMenu()" aria-label="Abrir menú">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div class="mobile-brand">
+      <img src="Logo_reducido.png" alt="IsaNox" class="mobile-logo" />
+      <span>ISANOX POS</span>
+    </div>
+  </header>
+
+  @if (mobileMenuOpen()) {
+    <div class="sidebar-overlay" (click)="closeMenu()"></div>
+  }
+
+  <!-- Sidebar oficial Deep Plum -->
+  <aside class="sidebar" [class.open]="mobileMenuOpen()">
+    <div class="sidebar-brand">
+      <div class="logo-frame">
+        <img src="Logo_principal.png" alt="ISANOX Beauty" class="brand-logo" />
+      </div>
+      <div class="brand-caption">
+        <span class="brand-subtitle">Punto de Venta &amp; Finanzas</span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <a
+        routerLink="/dashboard"
+        routerLinkActive="active"
+        (click)="closeMenu()"
+        class="nav-item"
+      >
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+          <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+          <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+          <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+        </svg>
+        <span>Dashboard / Corte</span>
+      </a>
+
+      <a
+        routerLink="/apartados"
+        routerLinkActive="active"
+        (click)="closeMenu()"
+        class="nav-item"
+      >
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <path d="M16 10a4 4 0 0 1-8 0"></path>
+        </svg>
+        <span>POS y Apartados</span>
+      </a>
+
+      <a
+        routerLink="/inventario"
+        routerLinkActive="active"
+        (click)="closeMenu()"
+        class="nav-item"
+      >
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+          <line x1="12" y1="22.08" x2="12" y2="12"></line>
+        </svg>
+        <span>Inventario</span>
+      </a>
+
+      <a
+        routerLink="/gastos"
+        routerLinkActive="active"
+        (click)="closeMenu()"
+        class="nav-item"
+      >
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="1" x2="12" y2="23"></line>
+          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+        </svg>
+        <span>Gastos y Materia Prima</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        <span>IsaNox API Conectada</span>
+      </div>
+      <p class="footer-note">Cosméticos en línea · v2.0</p>
+    </div>
+  </aside>
+
+  <!-- Contenido principal sobre Moonlight Silver -->
+  <main class="main-content">
+    <div class="content-container">
+      <router-outlet></router-outlet>
+    </div>
+  </main>
+</div>

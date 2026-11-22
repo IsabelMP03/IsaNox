@@ -1,0 +1,225 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Gastos &amp; Materia Prima</h1>
+    <p class="page-subtitle">
+      Registra materiales de entrega, publicidad, gastos operativos diarios y compras de mercancía.
+    </p>
+  </div>
+</div>
+
+@if (feedback(); as msg) {
+  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
+    <span>{{ msg.text }}</span>
+    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
+  </div>
+}
+
+<!-- Resumen KPI -->
+<section class="kpi-grid">
+  <article class="kpi-card">
+    <span class="kpi-label">Total Registrado</span>
+    <span class="kpi-value">{{ resumen().totalGeneral | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+    <span class="kpi-helper">{{ resumen().cantidad }} movimientos en historial</span>
+  </article>
+
+  <article class="kpi-card highlight">
+    <span class="kpi-label">Inversión Recuperable</span>
+    <span class="kpi-value">{{ resumen().totalRecuperable | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+    <span class="kpi-helper">Base para recuperación en Etapa 1</span>
+  </article>
+
+  <article class="kpi-card">
+    <span class="kpi-label">Gastos Operativos Diarios</span>
+    <span class="kpi-value">{{ resumen().totalOperativo | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+    <span class="kpi-helper">Se descuentan en el cálculo del corte semanal</span>
+  </article>
+</section>
+
+<!-- Layout en 2 columnas: Formulario + Tabla de historial -->
+<div class="expenses-layout">
+  <!-- Formulario -->
+  <section class="card form-card">
+    <div class="card-title">Registrar Nuevo Gasto</div>
+
+    <form (ngSubmit)="registrarGasto()" class="expense-form">
+      <div class="form-group">
+        <label class="form-label" for="expConcepto">Concepto *</label>
+        <input
+          id="expConcepto"
+          name="concepto"
+          type="text"
+          class="form-control"
+          placeholder="Ej. Bolsas de celofán, pasajes, pauta IG..."
+          [ngModel]="concepto()"
+          (ngModelChange)="concepto.set($event)"
+          required
+        />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="expCategoria">Categoría *</label>
+        <select
+          id="expCategoria"
+          name="categoria"
+          class="form-select"
+          [ngModel]="categoria()"
+          (ngModelChange)="categoria.set($event)"
+        >
+          @for (cat of categorias; track cat) {
+            <option [value]="cat">{{ cat }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="expCosto">Costo total ($) *</label>
+          <input
+            id="expCosto"
+            name="costo"
+            type="number"
+            min="0.5"
+            step="0.5"
+            class="form-control"
+            placeholder="0.00"
+            [ngModel]="costoTotal()"
+            (ngModelChange)="costoTotal.set($event)"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="expFecha">Fecha</label>
+          <input
+            id="expFecha"
+            name="fecha"
+            type="date"
+            class="form-control"
+            [ngModel]="fecha()"
+            (ngModelChange)="fecha.set($event)"
+          />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="expCantidad">Cantidad comprada</label>
+        <input
+          id="expCantidad"
+          name="cantidad"
+          type="text"
+          class="form-control"
+          placeholder="Ej. 100 bolsas / 1 paquete / 1 servicio"
+          [ngModel]="cantidadComprada()"
+          (ngModelChange)="cantidadComprada.set($event)"
+        />
+      </div>
+
+      <label class="checkbox-card" for="expRecuperable">
+        <input
+          id="expRecuperable"
+          name="esRecuperable"
+          type="checkbox"
+          [ngModel]="esRecuperable()"
+          (ngModelChange)="esRecuperable.set($event)"
+        />
+        <div>
+          <strong>Marcar como inversión recuperable</strong>
+          <span>Útil para materiales iniciales, herramientas o inversión de arranque.</span>
+        </div>
+      </label>
+
+      <button type="submit" class="btn btn-primary submit-btn" [disabled]="saving()">
+        {{ saving() ? 'Guardando gasto...' : 'Guardar Gasto' }}
+      </button>
+    </form>
+  </section>
+
+  <!-- Historial -->
+  <section class="card history-card">
+    <div class="card-title">
+      <span>Historial de Gastos</span>
+      <span class="badge badge-lavender">{{ gastosFiltrados().length }} registros</span>
+    </div>
+
+    <div class="history-toolbar">
+      <div class="filter-pills">
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="filtroCategoria() === 'Todas'"
+          (click)="filtroCategoria.set('Todas')"
+        >
+          Todas
+        </button>
+        @for (cat of categorias; track cat) {
+          <button
+            type="button"
+            class="filter-pill"
+            [class.active]="filtroCategoria() === cat"
+            (click)="filtroCategoria.set(cat)"
+          >
+            {{ cat }}
+          </button>
+        }
+      </div>
+
+      <input
+        type="text"
+        class="form-control history-search"
+        placeholder="Buscar por concepto..."
+        [ngModel]="busqueda()"
+        (ngModelChange)="busqueda.set($event)"
+      />
+    </div>
+
+    @if (loading()) {
+      <div class="empty-state">Cargando gastos...</div>
+    } @else if (gastosFiltrados().length === 0) {
+      <div class="empty-state">No hay gastos registrados con ese filtro.</div>
+    } @else {
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Concepto</th>
+              <th>Categoría</th>
+              <th>Cantidad</th>
+              <th class="text-center">Inversión</th>
+              <th class="text-right">Costo</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (gasto of gastosFiltrados(); track gasto.id) {
+              <tr>
+                <td class="date-cell">{{ gasto.fecha }}</td>
+                <td><strong>{{ gasto.concepto }}</strong></td>
+                <td>
+                  <span
+                    class="badge"
+                    [class.badge-warning]="gasto.categoria === 'Gasto operativo diario'"
+                    [class.badge-purple]="gasto.categoria === 'Compra de mercancía'"
+                    [class.badge-lavender]="gasto.categoria !== 'Gasto operativo diario' && gasto.categoria !== 'Compra de mercancía'"
+                  >
+                    {{ gasto.categoria }}
+                  </span>
+                </td>
+                <td class="muted-cell">{{ gasto.cantidad_comprada || '—' }}</td>
+                <td class="text-center">
+                  @if (gasto.es_recuperable) {
+                    <span class="badge badge-success">Recuperable</span>
+                  } @else {
+                    <span class="muted-cell">No</span>
+                  }
+                </td>
+                <td class="text-right">
+                  <strong>{{ gasto.costo_total | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</div>
