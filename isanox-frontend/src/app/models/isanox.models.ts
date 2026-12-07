@@ -13,6 +13,42 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Compra de mercancía',
 ];
 
+export interface AuthUser {
+  id: number;
+  nombre: string;
+  username: string;
+  rol: string;
+  activo: boolean;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export interface ProductVariant {
+  id: number;
+  product_id: number;
+  nombre_variante: string;
+  imagen_url: string | null;
+  piezas_disponibles: number;
+  piezas_apartadas: number;
+  piezas_vendidas: number;
+}
+
+export interface VariantCreate {
+  nombre_variante: string;
+  piezas_disponibles: number;
+  imagen_url?: string | null;
+}
+
+export interface VariantUpdate {
+  nombre_variante?: string;
+  piezas_disponibles?: number;
+  imagen_url?: string | null;
+}
+
 export interface Product {
   id: number;
   nombre: string;
@@ -21,9 +57,11 @@ export interface Product {
   piezas_por_paquete: number;
   precio_paquete: number;
   costo_por_pieza: number;
+  imagen_url: string | null;
   piezas_disponibles: number;
   piezas_apartadas: number;
   piezas_vendidas: number;
+  variants?: ProductVariant[];
 }
 
 export interface InventorySummary {
@@ -49,6 +87,7 @@ export interface ProductCreate {
   precio_paquete: number;
   piezas_disponibles: number;
   piezas_vendidas?: number;
+  variantes?: VariantCreate[];
 }
 
 export interface ProductUpdate {
@@ -83,6 +122,7 @@ export interface OrderItem {
   id: number;
   order_id: number;
   product_id: number;
+  variant_id: number | null;
   cantidad: number;
   precio_unitario: number;
   costo_pieza: number;
@@ -90,6 +130,7 @@ export interface OrderItem {
   costo_subtotal: number;
   ganancia_bruta: number;
   product?: Product;
+  variant?: ProductVariant | null;
 }
 
 export interface Payment {
@@ -118,6 +159,7 @@ export interface Order {
 
 export interface OrderItemInput {
   product_id: number;
+  variant_id?: number | null;
   cantidad: number;
   precio_unitario?: number;
 }
@@ -144,16 +186,49 @@ export interface Expense {
   concepto: string;
   cantidad_comprada: string | null;
   costo_total: number;
+  monto_ventas: number;
+  monto_aportacion_personal: number;
   categoria: ExpenseCategory;
   es_recuperable: boolean;
+}
+
+export interface ExpenseSummary {
+  total_aportacion_personal: number;
+  total_recuperado_cortes: number;
+  falta_por_recuperar: number;
+  porcentaje_recuperado: number;
+  total_inversion_mercancia: number;
+  mercancia_desde_ventas: number;
+  mercancia_aportacion_personal: number;
+  total_gastos_operativos: number;
+  total_general: number;
+  cantidad_movimientos: number;
+}
+
+export interface ExpensesResponse {
+  resumen: ExpenseSummary;
+  gastos: Expense[];
 }
 
 export interface ExpenseCreate {
   concepto: string;
   cantidad_comprada?: string;
-  costo_total: number;
+  costo_total?: number;
+  monto_ventas?: number;
+  monto_aportacion_personal?: number;
   categoria: ExpenseCategory;
   es_recuperable: boolean;
+  fecha?: string | null;
+}
+
+export interface ExpenseUpdate {
+  concepto?: string;
+  cantidad_comprada?: string;
+  costo_total?: number;
+  monto_ventas?: number;
+  monto_aportacion_personal?: number;
+  categoria?: ExpenseCategory;
+  es_recuperable?: boolean;
   fecha?: string | null;
 }
 

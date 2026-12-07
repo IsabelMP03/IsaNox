@@ -78,6 +78,20 @@ export class DashboardComponent implements OnInit {
   readonly savingCompra = signal(false);
   readonly compraError = signal<string | null>(null);
 
+  readonly compraSplit = computed(() => {
+    const costo = Math.max(0, Number(this.compraCosto()) || 0);
+    const disponible = Math.max(0, this.alcancia()?.saldo_disponible_para_surtir ?? 0);
+    const desdeAlcancia = Number(Math.min(costo, disponible).toFixed(2));
+    const aportacionPersonal = Number(Math.max(0, costo - disponible).toFixed(2));
+    return {
+      costo,
+      disponible,
+      desdeAlcancia,
+      aportacionPersonal,
+      excede: aportacionPersonal > 0,
+    };
+  });
+
   readonly feedback = signal<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // ==========================================================
@@ -299,23 +313,30 @@ export class DashboardComponent implements OnInit {
       return;
     }
 
+    const split = this.compraSplit();
     this.savingCompra.set(true);
     this.api
       .createGasto({
         concepto,
         cantidad_comprada: this.compraCantidad().trim() || '1 surtido',
-        costo_total: costo,
+        costo_total: split.costo,
+        monto_ventas: split.desdeAlcancia,
+        monto_aportacion_personal: split.aportacionPersonal,
         categoria: 'Compra de mercancía',
-        es_recuperable: false,
+        es_recuperable: split.aportacionPersonal > 0,
         fecha: this.compraFecha() || this.formatDate(new Date()),
       })
       .subscribe({
         next: (gasto) => {
           this.savingCompra.set(false);
           this.showCompraModal.set(false);
+          const detalleMsg =
+            split.aportacionPersonal > 0
+              ? `Se descontaron $${split.desdeAlcancia.toFixed(2)} de la alcancía y $${split.aportacionPersonal.toFixed(2)} se registraron como Aportación Personal (Recuperable) en Gastos.`
+              : `Se descontaron $${gasto.costo_total.toFixed(2)} de tu alcancía de surtido.`;
           this.feedback.set({
             type: 'success',
-            text: `Compra de mercancía "${gasto.concepto}" por $${gasto.costo_total.toFixed(2)} descontada de la alcancía.`,
+            text: `Compra "${gasto.concepto}" registrada. ${detalleMsg}`,
           });
           this.cargarAlcancia();
         },

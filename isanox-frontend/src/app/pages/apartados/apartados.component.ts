@@ -7,10 +7,14 @@ import {
   Order,
   OrderCreate,
   Product,
+  ProductVariant,
 } from '../../models/isanox.models';
 
 interface CartItem {
+  cartKey: string;
   product: Product;
+  variant: ProductVariant | null;
+  maxStock: number;
   cantidad: number;
   precio_unitario: number;
 }
@@ -30,7 +34,7 @@ const MESES_CORTOS = [
   styleUrl: './apartados.component.css',
 })
 export class ApartadosComponent implements OnInit {
-  private readonly api = inject(ApiService);
+  readonly api = inject(ApiService);
 
   readonly clientas = signal<CustomerWithOrders[]>([]);
   readonly productos = signal<Product[]>([]);
@@ -81,7 +85,11 @@ export class ApartadosComponent implements OnInit {
       const matchPedido = c.pedidos.some((p) => {
         const obs = this.normalizarTexto(p.observaciones || '');
         const prods = p.items
-          .map((it) => this.normalizarTexto(it.product?.nombre || ''))
+          .map((it) =>
+            this.normalizarTexto(
+              `${it.product?.nombre || ''} ${it.variant?.nombre_variante || ''}`
+            )
+          )
           .join(' ');
         return String(p.id).includes(q) || obs.includes(q) || prods.includes(q);
       });
@@ -104,6 +112,7 @@ export class ApartadosComponent implements OnInit {
   readonly anticipo = signal<number>(0);
   readonly buscadorProducto = signal('');
   readonly carrito = signal<CartItem[]>([]);
+  readonly pendingVariantProduct = signal<Product | null>(null);
 
   readonly clientaCoincidente = computed(() => {
     const q = this.normalizarTexto(this.clienteNombre());
@@ -116,11 +125,16 @@ export class ApartadosComponent implements OnInit {
     const disponibles = this.productos().filter((p) => p.piezas_disponibles > 0);
     if (!q) return disponibles.slice(0, 12);
     return disponibles
-      .filter(
-        (p) =>
+      .filter((p) => {
+        const matchVar = (p.variants || []).some((v) =>
+          this.normalizarTexto(v.nombre_variante).includes(q)
+        );
+        return (
           this.normalizarTexto(p.nombre).includes(q) ||
-          this.normalizarTexto(p.presentacion || '').includes(q)
-      )
+          this.normalizarTexto(p.presentacion || '').includes(q) ||
+          matchVar
+        );
+      })
       .slice(0, 12);
   });
 
@@ -154,6 +168,7 @@ export class ApartadosComponent implements OnInit {
   readonly addItemsTarget = signal<Order | null>(null);
   readonly addItemsSearch = signal('');
   readonly addItemsCart = signal<CartItem[]>([]);
+  readonly pendingExtraVariantProduct = signal<Product | null>(null);
   readonly submittingAddItems = signal(false);
   readonly addItemsError = signal<string | null>(null);
 
@@ -162,11 +177,16 @@ export class ApartadosComponent implements OnInit {
     const disponibles = this.productos().filter((p) => p.piezas_disponibles > 0);
     if (!q) return disponibles.slice(0, 12);
     return disponibles
-      .filter(
-        (p) =>
+      .filter((p) => {
+        const matchVar = (p.variants || []).some((v) =>
+          this.normalizarTexto(v.nombre_variante).includes(q)
+        );
+        return (
           this.normalizarTexto(p.nombre).includes(q) ||
-          this.normalizarTexto(p.presentacion || '').includes(q)
-      )
+          this.normalizarTexto(p.presentacion || '').includes(q) ||
+          matchVar
+        );
+      })
       .slice(0, 12);
   });
 
@@ -207,6 +227,10 @@ export class ApartadosComponent implements OnInit {
     this.api.getProductos().subscribe({
       next: (res) => this.productos.set(res.productos),
     });
+  }
+
+  getProductImage(prod?: Product | null): string | null {
+    return this.api.getImageUrl(prod?.imagen_url);
   }
 
   // ---- Acordeón Nivel 1 (Clienta) y Nivel 2 (Pedido) ----
@@ -277,6 +301,7 @@ export class ApartadosComponent implements OnInit {
     this.anticipo.set(0);
     this.buscadorProducto.set('');
     this.carrito.set([]);
+    this.pendingVariantProduct.set(null);
     this.orderError.set(null);
     this.showNewOrderModal.set(true);
   }
@@ -291,63 +316,96 @@ export class ApartadosComponent implements OnInit {
 
   cerrarModalNuevo(): void {
     this.showNewOrderModal.set(false);
+    this.pendingVariantProduct.set(null);
   }
 
-  agregarAlCarrito(prod: Product): void {
+  seleccionarProductoParaNuevo(prod: Product): void {
     this.orderError.set(null);
+    if (prod.variants && prod.variants.length > 0) {
+      this.pendingVariantProduct.set(prod);
+      return;
+    }
+    this.pendingVariantProduct.set(null);
+    this.agregarAlCarrito(prod, null);
+  }
+
+  elegirVarianteParaNuevo(variant: ProductVariant): void {
+    const prod = this.pendingVariantProduct();
+    if (!prod || variant.piezas_disponibles <= 0) return;
+    this.agregarAlCarrito(prod, variant);
+  }
+
+  private agregarAlCarrito(prod: Product, variant: ProductVariant | null): void {
+    this.orderError.set(null);
+    const cartKey = `${prod.id}-${variant ? variant.id : 'none'}`;
+    const maxStock = variant ? variant.piezas_disponibles : prod.piezas_disponibles;
+    const label = variant ? `${prod.nombre} (${variant.nombre_variante})` : prod.nombre;
+
     const actual = this.carrito();
-    const existente = actual.find((i) => i.product.id === prod.id);
+    const existente = actual.find((i) => i.cartKey === cartKey);
     if (existente) {
-      if (existente.cantidad >= prod.piezas_disponibles) {
+      if (existente.cantidad >= maxStock) {
         this.orderError.set(
-          `Stock máximo alcanzado para "${prod.nombre}" (${prod.piezas_disponibles} disponibles).`
+          `Stock máximo alcanzado para "${label}" (${maxStock} disponibles).`
         );
         return;
       }
       this.carrito.set(
         actual.map((i) =>
-          i.product.id === prod.id ? { ...i, cantidad: i.cantidad + 1 } : i
+          i.cartKey === cartKey ? { ...i, cantidad: i.cantidad + 1 } : i
         )
       );
     } else {
+      if (maxStock <= 0) {
+        this.orderError.set(`"${label}" no tiene existencias disponibles.`);
+        return;
+      }
       this.carrito.set([
         ...actual,
-        { product: prod, cantidad: 1, precio_unitario: prod.precio_publico },
+        {
+          cartKey,
+          product: prod,
+          variant,
+          maxStock,
+          cantidad: 1,
+          precio_unitario: prod.precio_publico,
+        },
       ]);
     }
   }
 
-  actualizarCantidad(productId: number, nuevaCant: number): void {
+  actualizarCantidad(cartKey: string, nuevaCant: number): void {
     const cant = Math.floor(Number(nuevaCant) || 0);
     if (cant <= 0) {
-      this.quitarDelCarrito(productId);
+      this.quitarDelCarrito(cartKey);
       return;
     }
     this.carrito.update((items) =>
       items.map((item) => {
-        if (item.product.id !== productId) return item;
-        const limitada = Math.min(cant, item.product.piezas_disponibles);
-        if (cant > item.product.piezas_disponibles) {
-          this.orderError.set(
-            `Solo hay ${item.product.piezas_disponibles} piezas disponibles de "${item.product.nombre}".`
-          );
+        if (item.cartKey !== cartKey) return item;
+        const limitada = Math.min(cant, item.maxStock);
+        if (cant > item.maxStock) {
+          const label = item.variant
+            ? `${item.product.nombre} (${item.variant.nombre_variante})`
+            : item.product.nombre;
+          this.orderError.set(`Solo hay ${item.maxStock} piezas disponibles de "${label}".`);
         }
         return { ...item, cantidad: limitada };
       })
     );
   }
 
-  actualizarPrecioUnitario(productId: number, nuevoPrecio: number): void {
+  actualizarPrecioUnitario(cartKey: string, nuevoPrecio: number): void {
     const precio = Math.max(0, Number(nuevoPrecio) || 0);
     this.carrito.update((items) =>
       items.map((item) =>
-        item.product.id === productId ? { ...item, precio_unitario: precio } : item
+        item.cartKey === cartKey ? { ...item, precio_unitario: precio } : item
       )
     );
   }
 
-  quitarDelCarrito(productId: number): void {
-    this.carrito.update((items) => items.filter((i) => i.product.id !== productId));
+  quitarDelCarrito(cartKey: string): void {
+    this.carrito.update((items) => items.filter((i) => i.cartKey !== cartKey));
   }
 
   marcarVentaDeContado(): void {
@@ -375,6 +433,7 @@ export class ApartadosComponent implements OnInit {
       observaciones: this.observaciones().trim() || null,
       items: this.carrito().map((c) => ({
         product_id: c.product.id,
+        variant_id: c.variant ? c.variant.id : null,
         cantidad: c.cantidad,
         precio_unitario: c.precio_unitario,
       })),
@@ -385,6 +444,7 @@ export class ApartadosComponent implements OnInit {
       next: (created) => {
         this.submittingOrder.set(false);
         this.showNewOrderModal.set(false);
+        this.pendingVariantProduct.set(null);
         this.expandedClientaId.set(created.customer_id);
         this.expandedOrderId.set(created.id);
         this.feedback.set({
@@ -494,68 +554,102 @@ export class ApartadosComponent implements OnInit {
     this.addItemsTarget.set(orden);
     this.addItemsSearch.set('');
     this.addItemsCart.set([]);
+    this.pendingExtraVariantProduct.set(null);
     this.addItemsError.set(null);
   }
 
   cerrarModalAgregarProductos(): void {
     this.addItemsTarget.set(null);
+    this.pendingExtraVariantProduct.set(null);
   }
 
-  agregarProductoExtra(prod: Product): void {
+  seleccionarProductoParaExtra(prod: Product): void {
     this.addItemsError.set(null);
+    if (prod.variants && prod.variants.length > 0) {
+      this.pendingExtraVariantProduct.set(prod);
+      return;
+    }
+    this.pendingExtraVariantProduct.set(null);
+    this.agregarProductoExtra(prod, null);
+  }
+
+  elegirVarianteParaExtra(variant: ProductVariant): void {
+    const prod = this.pendingExtraVariantProduct();
+    if (!prod || variant.piezas_disponibles <= 0) return;
+    this.agregarProductoExtra(prod, variant);
+  }
+
+  private agregarProductoExtra(prod: Product, variant: ProductVariant | null): void {
+    this.addItemsError.set(null);
+    const cartKey = `${prod.id}-${variant ? variant.id : 'none'}`;
+    const maxStock = variant ? variant.piezas_disponibles : prod.piezas_disponibles;
+    const label = variant ? `${prod.nombre} (${variant.nombre_variante})` : prod.nombre;
+
     const actual = this.addItemsCart();
-    const existente = actual.find((i) => i.product.id === prod.id);
+    const existente = actual.find((i) => i.cartKey === cartKey);
     if (existente) {
-      if (existente.cantidad >= prod.piezas_disponibles) {
+      if (existente.cantidad >= maxStock) {
         this.addItemsError.set(
-          `Stock máximo alcanzado para "${prod.nombre}" (${prod.piezas_disponibles} disponibles).`
+          `Stock máximo alcanzado para "${label}" (${maxStock} disponibles).`
         );
         return;
       }
       this.addItemsCart.set(
         actual.map((i) =>
-          i.product.id === prod.id ? { ...i, cantidad: i.cantidad + 1 } : i
+          i.cartKey === cartKey ? { ...i, cantidad: i.cantidad + 1 } : i
         )
       );
     } else {
+      if (maxStock <= 0) {
+        this.addItemsError.set(`"${label}" no tiene existencias disponibles.`);
+        return;
+      }
       this.addItemsCart.set([
         ...actual,
-        { product: prod, cantidad: 1, precio_unitario: prod.precio_publico },
+        {
+          cartKey,
+          product: prod,
+          variant,
+          maxStock,
+          cantidad: 1,
+          precio_unitario: prod.precio_publico,
+        },
       ]);
     }
   }
 
-  actualizarCantidadExtra(productId: number, nuevaCant: number): void {
+  actualizarCantidadExtra(cartKey: string, nuevaCant: number): void {
     const cant = Math.floor(Number(nuevaCant) || 0);
     if (cant <= 0) {
-      this.quitarProductoExtra(productId);
+      this.quitarProductoExtra(cartKey);
       return;
     }
     this.addItemsCart.update((items) =>
       items.map((item) => {
-        if (item.product.id !== productId) return item;
-        const limitada = Math.min(cant, item.product.piezas_disponibles);
-        if (cant > item.product.piezas_disponibles) {
-          this.addItemsError.set(
-            `Solo hay ${item.product.piezas_disponibles} piezas disponibles de "${item.product.nombre}".`
-          );
+        if (item.cartKey !== cartKey) return item;
+        const limitada = Math.min(cant, item.maxStock);
+        if (cant > item.maxStock) {
+          const label = item.variant
+            ? `${item.product.nombre} (${item.variant.nombre_variante})`
+            : item.product.nombre;
+          this.addItemsError.set(`Solo hay ${item.maxStock} piezas disponibles de "${label}".`);
         }
         return { ...item, cantidad: limitada };
       })
     );
   }
 
-  actualizarPrecioExtra(productId: number, nuevoPrecio: number): void {
+  actualizarPrecioExtra(cartKey: string, nuevoPrecio: number): void {
     const precio = Math.max(0, Number(nuevoPrecio) || 0);
     this.addItemsCart.update((items) =>
       items.map((item) =>
-        item.product.id === productId ? { ...item, precio_unitario: precio } : item
+        item.cartKey === cartKey ? { ...item, precio_unitario: precio } : item
       )
     );
   }
 
-  quitarProductoExtra(productId: number): void {
-    this.addItemsCart.update((items) => items.filter((i) => i.product.id !== productId));
+  quitarProductoExtra(cartKey: string): void {
+    this.addItemsCart.update((items) => items.filter((i) => i.cartKey !== cartKey));
   }
 
   confirmarAgregarProductos(): void {
@@ -570,6 +664,7 @@ export class ApartadosComponent implements OnInit {
         orden.id,
         this.addItemsCart().map((c) => ({
           product_id: c.product.id,
+          variant_id: c.variant ? c.variant.id : null,
           cantidad: c.cantidad,
           precio_unitario: c.precio_unitario,
         }))
@@ -578,6 +673,7 @@ export class ApartadosComponent implements OnInit {
         next: (res) => {
           this.submittingAddItems.set(false);
           this.addItemsTarget.set(null);
+          this.pendingExtraVariantProduct.set(null);
           this.feedback.set({
             type: 'success',
             text: `Se agregaron $${res.monto_agregado.toFixed(2)} al pedido #${orden.id} de ${orden.customer?.nombre}. Nuevo saldo pendiente: $${res.nuevo_saldo.toFixed(2)}.`,

@@ -2,7 +2,7 @@
   <div>
     <h1 class="page-title">Punto de Venta &amp; Apartados</h1>
     <p class="page-subtitle">
-      Vista unificada por clienta. Haz clic en una clienta para ver sus pedidos y en cada pedido para ver su detalle.
+      Vista unificada por clienta con selección de colores/modelos y control de stock en tiempo real.
     </p>
   </div>
   <button type="button" class="btn btn-primary" (click)="abrirModalNuevo()">
@@ -76,7 +76,7 @@
       <input
         type="text"
         class="form-control"
-        placeholder="Buscar por clienta, producto o #pedido..."
+        placeholder="Buscar por clienta, producto, color o #pedido..."
         [ngModel]="busqueda()"
         (ngModelChange)="busqueda.set($event)"
       />
@@ -169,7 +169,6 @@
                   [class.open]="expandedOrderId() === pedido.id"
                   [class.cancelled]="pedido.estado === 'Cancelado'"
                 >
-                  <!-- Fila resumida del pedido -->
                   <div
                     class="order-summary-row"
                     role="button"
@@ -226,18 +225,26 @@
                       }
 
                       <div class="detail-columns">
-                        <!-- Desglose de productos -->
+                        <!-- Desglose de productos con foto + badge de color -->
                         <div class="detail-box">
                           <div class="detail-box-title">Productos del pedido</div>
                           @for (item of pedido.items; track item.id) {
                             <div class="detail-line">
-                              <span>
-                                <strong>{{ item.cantidad }}×</strong>
-                                {{ item.product?.nombre || 'Producto #' + item.product_id }}
-                                <small class="unit-price">
-                                  ({{ item.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} c/u)
-                                </small>
-                              </span>
+                              <div class="detail-item-left">
+                                @if (getProductImage(item.product); as imgUrl) {
+                                  <img [src]="imgUrl" [alt]="item.product?.nombre || ''" class="mini-item-thumb" />
+                                }
+                                <span>
+                                  <strong>{{ item.cantidad }}×</strong>
+                                  {{ item.product?.nombre || 'Producto #' + item.product_id }}
+                                  @if (item.variant) {
+                                    <span class="color-tag">Color: {{ item.variant.nombre_variante }}</span>
+                                  }
+                                  <small class="unit-price">
+                                    ({{ item.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} c/u)
+                                  </small>
+                                </span>
+                              </div>
                               <strong class="line-amount">
                                 {{ item.subtotal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
                               </strong>
@@ -338,7 +345,7 @@
           <div class="alert alert-error">{{ err }}</div>
         }
 
-        <!-- Datos de clienta con autocompletado y detección de perfil -->
+        <!-- Datos de clienta con autocompletado -->
         <div class="form-grid-3">
           <div class="form-group">
             <label class="form-label" for="clienteNombre">Nombre de la clienta *</label>
@@ -394,14 +401,14 @@
           </div>
         </div>
 
-        <!-- Buscador de productos con validación de stock -->
+        <!-- Buscador de productos con miniaturas -->
         <div class="product-picker">
           <label class="form-label" for="buscarProd">Buscar y agregar productos con stock disponible</label>
           <input
             id="buscarProd"
             type="text"
             class="form-control"
-            placeholder="Escribe el nombre del cosmético..."
+            placeholder="Escribe el nombre del cosmético o color..."
             [ngModel]="buscadorProducto()"
             (ngModelChange)="buscadorProducto.set($event)"
           />
@@ -411,11 +418,24 @@
               <button
                 type="button"
                 class="picker-item"
-                (click)="agregarAlCarrito(prod)"
+                [class.selected-parent]="pendingVariantProduct()?.id === prod.id"
+                (click)="seleccionarProductoParaNuevo(prod)"
               >
+                <div class="picker-thumb-wrap">
+                  @if (getProductImage(prod); as imgUrl) {
+                    <img [src]="imgUrl" [alt]="prod.nombre" class="picker-thumb" />
+                  } @else {
+                    <span class="picker-thumb-placeholder">✦</span>
+                  }
+                </div>
                 <div class="picker-item-info">
                   <strong>{{ prod.nombre }}</strong>
-                  <span>Stock: {{ prod.piezas_disponibles }} pzas</span>
+                  <span>
+                    Stock: {{ prod.piezas_disponibles }}
+                    @if (prod.variants && prod.variants.length > 0) {
+                      · {{ prod.variants.length }} colores
+                    }
+                  </span>
                 </div>
                 <span class="picker-price">
                   {{ prod.precio_publico | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} +
@@ -426,6 +446,39 @@
             }
           </div>
         </div>
+
+        <!-- Segundo selector OBLIGATORIO de Color / Modelo -->
+        @if (pendingVariantProduct(); as varProd) {
+          <div class="variant-selector-panel">
+            <div class="variant-selector-head">
+              <div class="variant-selector-title">
+                @if (getProductImage(varProd); as imgUrl) {
+                  <img [src]="imgUrl" [alt]="varProd.nombre" class="picker-thumb" />
+                }
+                <div>
+                  <strong>Elige el color / modelo para {{ varProd.nombre }}</strong>
+                  <span>Selecciona un tono disponible para agregarlo al pedido</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" (click)="pendingVariantProduct.set(null)">
+                Cerrar
+              </button>
+            </div>
+            <div class="variant-options-grid">
+              @for (v of varProd.variants || []; track v.id) {
+                <button
+                  type="button"
+                  class="variant-option-btn"
+                  [disabled]="v.piezas_disponibles <= 0"
+                  (click)="elegirVarianteParaNuevo(v)"
+                >
+                  <strong>{{ v.nombre_variante }}</strong>
+                  <span>{{ v.piezas_disponibles > 0 ? v.piezas_disponibles + ' disp.' : 'Agotado' }}</span>
+                </button>
+              }
+            </div>
+          </div>
+        }
 
         <!-- Carrito -->
         <div class="cart-section">
@@ -448,20 +501,30 @@
                   </tr>
                 </thead>
                 <tbody>
-                  @for (item of carrito(); track item.product.id) {
+                  @for (item of carrito(); track item.cartKey) {
                     <tr>
                       <td>
-                        <strong>{{ item.product.nombre }}</strong>
-                        <div class="stock-sub">Disp: {{ item.product.piezas_disponibles }}</div>
+                        <div class="cart-prod-cell">
+                          @if (getProductImage(item.product); as imgUrl) {
+                            <img [src]="imgUrl" [alt]="item.product.nombre" class="mini-item-thumb" />
+                          }
+                          <div>
+                            <strong>{{ item.product.nombre }}</strong>
+                            @if (item.variant) {
+                              <span class="color-tag">Color: {{ item.variant.nombre_variante }}</span>
+                            }
+                            <div class="stock-sub">Disp: {{ item.maxStock }}</div>
+                          </div>
+                        </div>
                       </td>
                       <td class="text-center">
                         <input
                           type="number"
                           min="1"
-                          [max]="item.product.piezas_disponibles"
+                          [max]="item.maxStock"
                           class="qty-input"
                           [ngModel]="item.cantidad"
-                          (ngModelChange)="actualizarCantidad(item.product.id, $event)"
+                          (ngModelChange)="actualizarCantidad(item.cartKey, $event)"
                         />
                       </td>
                       <td class="text-right">
@@ -471,7 +534,7 @@
                           step="0.5"
                           class="price-input"
                           [ngModel]="item.precio_unitario"
-                          (ngModelChange)="actualizarPrecioUnitario(item.product.id, $event)"
+                          (ngModelChange)="actualizarPrecioUnitario(item.cartKey, $event)"
                         />
                       </td>
                       <td class="text-right">
@@ -481,7 +544,7 @@
                         <button
                           type="button"
                           class="btn btn-ghost btn-sm"
-                          (click)="quitarDelCarrito(item.product.id)"
+                          (click)="quitarDelCarrito(item.cartKey)"
                         >
                           ✕
                         </button>
@@ -664,7 +727,7 @@
           ¿Confirmas que deseas cancelar el apartado de <strong>{{ orden.customer?.nombre }}</strong>?
         </p>
         <p class="cancel-hint">
-          El pedido pasará a estado <strong>Cancelado</strong> y todas sus piezas apartadas se devolverán automáticamente a <strong>piezas disponibles</strong> en el inventario.
+          El pedido pasará a estado <strong>Cancelado</strong> y todas sus piezas apartadas (incluyendo sus colores/modelos) se devolverán automáticamente a <strong>piezas disponibles</strong> en el inventario.
         </p>
       </div>
 
@@ -715,7 +778,7 @@
             id="buscarProdExtra"
             type="text"
             class="form-control"
-            placeholder="Escribe el nombre del cosmético..."
+            placeholder="Escribe el nombre del cosmético o color..."
             [ngModel]="addItemsSearch()"
             (ngModelChange)="addItemsSearch.set($event)"
           />
@@ -725,11 +788,24 @@
               <button
                 type="button"
                 class="picker-item"
-                (click)="agregarProductoExtra(prod)"
+                [class.selected-parent]="pendingExtraVariantProduct()?.id === prod.id"
+                (click)="seleccionarProductoParaExtra(prod)"
               >
+                <div class="picker-thumb-wrap">
+                  @if (getProductImage(prod); as imgUrl) {
+                    <img [src]="imgUrl" [alt]="prod.nombre" class="picker-thumb" />
+                  } @else {
+                    <span class="picker-thumb-placeholder">✦</span>
+                  }
+                </div>
                 <div class="picker-item-info">
                   <strong>{{ prod.nombre }}</strong>
-                  <span>Stock: {{ prod.piezas_disponibles }} pzas</span>
+                  <span>
+                    Stock: {{ prod.piezas_disponibles }}
+                    @if (prod.variants && prod.variants.length > 0) {
+                      · {{ prod.variants.length }} colores
+                    }
+                  </span>
                 </div>
                 <span class="picker-price">
                   {{ prod.precio_publico | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} +
@@ -740,6 +816,39 @@
             }
           </div>
         </div>
+
+        <!-- Segundo selector OBLIGATORIO de Color / Modelo -->
+        @if (pendingExtraVariantProduct(); as varProd) {
+          <div class="variant-selector-panel">
+            <div class="variant-selector-head">
+              <div class="variant-selector-title">
+                @if (getProductImage(varProd); as imgUrl) {
+                  <img [src]="imgUrl" [alt]="varProd.nombre" class="picker-thumb" />
+                }
+                <div>
+                  <strong>Elige el color / modelo para {{ varProd.nombre }}</strong>
+                  <span>Selecciona un tono disponible para sumarlo al apartado</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" (click)="pendingExtraVariantProduct.set(null)">
+                Cerrar
+              </button>
+            </div>
+            <div class="variant-options-grid">
+              @for (v of varProd.variants || []; track v.id) {
+                <button
+                  type="button"
+                  class="variant-option-btn"
+                  [disabled]="v.piezas_disponibles <= 0"
+                  (click)="elegirVarianteParaExtra(v)"
+                >
+                  <strong>{{ v.nombre_variante }}</strong>
+                  <span>{{ v.piezas_disponibles > 0 ? v.piezas_disponibles + ' disp.' : 'Agotado' }}</span>
+                </button>
+              }
+            </div>
+          </div>
+        }
 
         <div class="cart-section">
           <div class="cart-header">
@@ -761,20 +870,30 @@
                   </tr>
                 </thead>
                 <tbody>
-                  @for (item of addItemsCart(); track item.product.id) {
+                  @for (item of addItemsCart(); track item.cartKey) {
                     <tr>
                       <td>
-                        <strong>{{ item.product.nombre }}</strong>
-                        <div class="stock-sub">Disp: {{ item.product.piezas_disponibles }}</div>
+                        <div class="cart-prod-cell">
+                          @if (getProductImage(item.product); as imgUrl) {
+                            <img [src]="imgUrl" [alt]="item.product.nombre" class="mini-item-thumb" />
+                          }
+                          <div>
+                            <strong>{{ item.product.nombre }}</strong>
+                            @if (item.variant) {
+                              <span class="color-tag">Color: {{ item.variant.nombre_variante }}</span>
+                            }
+                            <div class="stock-sub">Disp: {{ item.maxStock }}</div>
+                          </div>
+                        </div>
                       </td>
                       <td class="text-center">
                         <input
                           type="number"
                           min="1"
-                          [max]="item.product.piezas_disponibles"
+                          [max]="item.maxStock"
                           class="qty-input"
                           [ngModel]="item.cantidad"
-                          (ngModelChange)="actualizarCantidadExtra(item.product.id, $event)"
+                          (ngModelChange)="actualizarCantidadExtra(item.cartKey, $event)"
                         />
                       </td>
                       <td class="text-right">
@@ -784,7 +903,7 @@
                           step="0.5"
                           class="price-input"
                           [ngModel]="item.precio_unitario"
-                          (ngModelChange)="actualizarPrecioExtra(item.product.id, $event)"
+                          (ngModelChange)="actualizarPrecioExtra(item.cartKey, $event)"
                         />
                       </td>
                       <td class="text-right">
@@ -794,7 +913,7 @@
                         <button
                           type="button"
                           class="btn btn-ghost btn-sm"
-                          (click)="quitarProductoExtra(item.product.id)"
+                          (click)="quitarProductoExtra(item.cartKey)"
                         >
                           ✕
                         </button>

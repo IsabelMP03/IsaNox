@@ -1,10 +1,22 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { forkJoin, Observable, of } from 'rxjs';
 import { ApiService } from '../../services/api.service';
-import { InventorySummary, Product } from '../../models/isanox.models';
+import { InventorySummary, Product, ProductVariant } from '../../models/isanox.models';
 
-type InventoryFilter = 'todos' | 'stock_bajo' | 'costo_cero';
+type InventoryFilter = 'todos' | 'optimos' | 'stock_bajo' | 'costo_cero';
+
+interface VariantDraft {
+  id?: number;
+  tempKey: string;
+  nombre_variante: string;
+  piezas_disponibles: number;
+  piezas_apartadas?: number;
+  piezas_vendidas?: number;
+  originalNombre?: string;
+  originalStock?: number;
+}
 
 @Component({
   selector: 'app-inventario',
@@ -14,7 +26,7 @@ type InventoryFilter = 'todos' | 'stock_bajo' | 'costo_cero';
   styleUrl: './inventario.component.css',
 })
 export class InventarioComponent implements OnInit {
-  private readonly api = inject(ApiService);
+  readonly api = inject(ApiService);
 
   readonly resumen = signal<InventorySummary | null>(null);
   readonly productos = signal<Product[]>([]);
@@ -24,11 +36,16 @@ export class InventarioComponent implements OnInit {
   readonly filtro = signal<InventoryFilter>('todos');
   readonly feedback = signal<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Subida rápida de foto desde tabla (con preview inmediato)
+  readonly uploadingPhotoId = signal<number | null>(null);
+  readonly localPhotoPreviews = signal<Record<number, string>>({});
+
   // Contadores de alertas
   readonly alertas = computed(() => {
     const lista = this.productos();
     return {
       total: lista.length,
+      optimos: lista.filter((p) => p.costo_por_pieza > 0 && p.piezas_disponibles > 2).length,
       stockBajo: lista.filter((p) => p.piezas_disponibles <= 2).length,
       costoCero: lista.filter((p) => p.costo_por_pieza <= 0).length,
     };
@@ -39,17 +56,22 @@ export class InventarioComponent implements OnInit {
     const f = this.filtro();
 
     return this.productos().filter((p) => {
+      if (f === 'optimos' && !(p.costo_por_pieza > 0 && p.piezas_disponibles > 2)) return false;
       if (f === 'stock_bajo' && p.piezas_disponibles > 2) return false;
       if (f === 'costo_cero' && p.costo_por_pieza > 0) return false;
       if (!q) return true;
+      const matchVariante = (p.variants || []).some((v) =>
+        v.nombre_variante.toLowerCase().includes(q)
+      );
       return (
         p.nombre.toLowerCase().includes(q) ||
-        (p.presentacion || '').toLowerCase().includes(q)
+        (p.presentacion || '').toLowerCase().includes(q) ||
+        matchVariante
       );
     });
   });
 
-  // Modal Agregar / Editar Producto
+  // Modal Agregar / Editar Producto + Variantes + Foto
   readonly showModal = signal(false);
   readonly editingProduct = signal<Product | null>(null);
   readonly saving = signal(false);
@@ -62,6 +84,24 @@ export class InventarioComponent implements OnInit {
   readonly formPiezasPorPaquete = signal<number>(1);
   readonly formPiezasDisponibles = signal<number>(0);
 
+  // Variantes dinámicas en el modal
+  readonly variantDrafts = signal<VariantDraft[]>([]);
+  readonly removedVariantIds = signal<number[]>([]);
+
+  // Foto seleccionada en el modal
+  readonly modalPhotoFile = signal<File | null>(null);
+  readonly modalPhotoPreview = signal<string | null>(null);
+
+  readonly hasDraftVariants = computed(() => this.variantDrafts().length > 0);
+
+  readonly stockTotalCalculado = computed(() => {
+    const drafts = this.variantDrafts();
+    if (drafts.length > 0) {
+      return drafts.reduce((sum, v) => sum + Math.max(0, Math.floor(Number(v.piezas_disponibles) || 0)), 0);
+    }
+    return Math.max(0, Math.floor(Number(this.formPiezasDisponibles()) || 0));
+  });
+
   readonly costoPiezaPreview = computed(() => {
     const pzas = Number(this.formPiezasPorPaquete()) || 0;
     const paq = Number(this.formPrecioPaquete()) || 0;
@@ -72,6 +112,8 @@ export class InventarioComponent implements OnInit {
     const pub = Number(this.formPrecioPublico()) || 0;
     return pub - this.costoPiezaPreview();
   });
+
+  private draftCounter = 0;
 
   ngOnInit(): void {
     this.cargarInventario();
@@ -95,6 +137,56 @@ export class InventarioComponent implements OnInit {
     });
   }
 
+  getProductThumb(prod: Product): string | null {
+    const localPreview = this.localPhotoPreviews()[prod.id];
+    if (localPreview) return localPreview;
+    return this.api.getImageUrl(prod.imagen_url);
+  }
+
+  onQuickPhotoSelected(prod: Product, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    const previewUrl = URL.createObjectURL(file);
+    this.localPhotoPreviews.update((prev) => ({ ...prev, [prod.id]: previewUrl }));
+    this.uploadingPhotoId.set(prod.id);
+    this.feedback.set(null);
+
+    this.api.uploadProductoImagen(prod.id, file).subscribe({
+      next: (res) => {
+        this.uploadingPhotoId.set(null);
+        this.productos.update((list) =>
+          list.map((p) => (p.id === prod.id ? { ...p, imagen_url: res.imagen_url } : p))
+        );
+        this.localPhotoPreviews.update((prev) => {
+          const copy = { ...prev };
+          delete copy[prod.id];
+          return copy;
+        });
+        URL.revokeObjectURL(previewUrl);
+        this.feedback.set({
+          type: 'success',
+          text: `Foto actualizada para "${prod.nombre}".`,
+        });
+      },
+      error: (err) => {
+        this.uploadingPhotoId.set(null);
+        this.localPhotoPreviews.update((prev) => {
+          const copy = { ...prev };
+          delete copy[prod.id];
+          return copy;
+        });
+        URL.revokeObjectURL(previewUrl);
+        this.feedback.set({
+          type: 'error',
+          text: err?.error?.detail || 'No se pudo subir la imagen del producto.',
+        });
+      },
+    });
+  }
+
   abrirModalNuevo(): void {
     this.editingProduct.set(null);
     this.formNombre.set('');
@@ -103,6 +195,10 @@ export class InventarioComponent implements OnInit {
     this.formPrecioPaquete.set(0);
     this.formPiezasPorPaquete.set(12);
     this.formPiezasDisponibles.set(0);
+    this.variantDrafts.set([]);
+    this.removedVariantIds.set([]);
+    this.modalPhotoFile.set(null);
+    this.modalPhotoPreview.set(null);
     this.modalError.set(null);
     this.showModal.set(true);
   }
@@ -115,12 +211,68 @@ export class InventarioComponent implements OnInit {
     this.formPrecioPaquete.set(prod.precio_paquete);
     this.formPiezasPorPaquete.set(prod.piezas_por_paquete || 1);
     this.formPiezasDisponibles.set(prod.piezas_disponibles);
+    this.variantDrafts.set(
+      (prod.variants || []).map((v: ProductVariant) => ({
+        id: v.id,
+        tempKey: `existing-${v.id}`,
+        nombre_variante: v.nombre_variante,
+        piezas_disponibles: v.piezas_disponibles,
+        piezas_apartadas: v.piezas_apartadas,
+        piezas_vendidas: v.piezas_vendidas,
+        originalNombre: v.nombre_variante,
+        originalStock: v.piezas_disponibles,
+      }))
+    );
+    this.removedVariantIds.set([]);
+    this.modalPhotoFile.set(null);
+    this.modalPhotoPreview.set(this.api.getImageUrl(prod.imagen_url));
     this.modalError.set(null);
     this.showModal.set(true);
   }
 
   cerrarModal(): void {
     this.showModal.set(false);
+  }
+
+  onModalPhotoSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.modalPhotoFile.set(file);
+    this.modalPhotoPreview.set(URL.createObjectURL(file));
+  }
+
+  agregarFilaVariante(): void {
+    this.draftCounter += 1;
+    this.variantDrafts.update((list) => [
+      ...list,
+      {
+        tempKey: `new-${this.draftCounter}`,
+        nombre_variante: '',
+        piezas_disponibles: 1,
+      },
+    ]);
+  }
+
+  actualizarNombreVariante(tempKey: string, nombre: string): void {
+    this.variantDrafts.update((list) =>
+      list.map((v) => (v.tempKey === tempKey ? { ...v, nombre_variante: nombre } : v))
+    );
+  }
+
+  actualizarStockVariante(tempKey: string, piezas: number): void {
+    const val = Math.max(0, Math.floor(Number(piezas) || 0));
+    this.variantDrafts.update((list) =>
+      list.map((v) => (v.tempKey === tempKey ? { ...v, piezas_disponibles: val } : v))
+    );
+  }
+
+  quitarFilaVariante(draft: VariantDraft): void {
+    if (draft.id) {
+      this.removedVariantIds.update((ids) => [...ids, draft.id!]);
+    }
+    this.variantDrafts.update((list) => list.filter((v) => v.tempKey !== draft.tempKey));
   }
 
   guardarProducto(): void {
@@ -136,35 +288,28 @@ export class InventarioComponent implements OnInit {
       return;
     }
 
+    // Validar nombres de variantes no vacíos y sin duplicados
+    const drafts = this.variantDrafts();
+    const seen = new Set<string>();
+    for (const d of drafts) {
+      const cleanName = d.nombre_variante.trim();
+      if (!cleanName) {
+        this.modalError.set('Escribe un nombre para cada color o modelo agregado (o elimina la fila vacía).');
+        return;
+      }
+      const key = cleanName.toLowerCase();
+      if (seen.has(key)) {
+        this.modalError.set(`El color/modelo "${cleanName}" está repetido.`);
+        return;
+      }
+      seen.add(key);
+    }
+
     const editando = this.editingProduct();
+    const fotoPendiente = this.modalPhotoFile();
     this.saving.set(true);
 
-    if (editando) {
-      this.api
-        .updateProducto(editando.id, {
-          nombre,
-          presentacion: this.formPresentacion().trim(),
-          precio_publico: Number(this.formPrecioPublico()) || 0,
-          precio_paquete: Number(this.formPrecioPaquete()) || 0,
-          piezas_por_paquete: pzasPaq,
-          piezas_disponibles: Math.max(0, Math.floor(Number(this.formPiezasDisponibles()) || 0)),
-        })
-        .subscribe({
-          next: (updated) => {
-            this.saving.set(false);
-            this.showModal.set(false);
-            this.feedback.set({
-              type: 'success',
-              text: `"${updated.nombre}" actualizado. Costo unitario: $${updated.costo_por_pieza.toFixed(2)}.`,
-            });
-            this.cargarInventario();
-          },
-          error: (err) => {
-            this.saving.set(false);
-            this.modalError.set(err?.error?.detail || 'No se pudo actualizar el producto.');
-          },
-        });
-    } else {
+    if (!editando) {
       this.api
         .createProducto({
           nombre,
@@ -172,23 +317,106 @@ export class InventarioComponent implements OnInit {
           precio_publico: Number(this.formPrecioPublico()) || 0,
           precio_paquete: Number(this.formPrecioPaquete()) || 0,
           piezas_por_paquete: pzasPaq,
-          piezas_disponibles: Math.max(0, Math.floor(Number(this.formPiezasDisponibles()) || 0)),
+          piezas_disponibles: this.stockTotalCalculado(),
+          variantes: drafts.map((d) => ({
+            nombre_variante: d.nombre_variante.trim(),
+            piezas_disponibles: Math.max(0, Math.floor(Number(d.piezas_disponibles) || 0)),
+          })),
         })
         .subscribe({
           next: (created) => {
-            this.saving.set(false);
-            this.showModal.set(false);
-            this.feedback.set({
-              type: 'success',
-              text: `Producto "${created.nombre}" agregado al inventario.`,
-            });
-            this.cargarInventario();
+            if (fotoPendiente) {
+              this.api.uploadProductoImagen(created.id, fotoPendiente).subscribe({
+                next: () => this.finalizarGuardado(`Producto "${created.nombre}" creado con foto.`),
+                error: () =>
+                  this.finalizarGuardado(
+                    `Producto "${created.nombre}" creado, pero no se pudo subir la foto.`
+                  ),
+              });
+            } else {
+              this.finalizarGuardado(`Producto "${created.nombre}" agregado al inventario.`);
+            }
           },
           error: (err) => {
             this.saving.set(false);
             this.modalError.set(err?.error?.detail || 'No se pudo crear el producto.');
           },
         });
+    } else {
+      // Editar producto base + operaciones de variantes + foto opcional
+      this.api
+        .updateProducto(editando.id, {
+          nombre,
+          presentacion: this.formPresentacion().trim(),
+          precio_publico: Number(this.formPrecioPublico()) || 0,
+          precio_paquete: Number(this.formPrecioPaquete()) || 0,
+          piezas_por_paquete: pzasPaq,
+          piezas_disponibles: this.stockTotalCalculado(),
+        })
+        .subscribe({
+          next: (updated) => {
+            const ops: Observable<unknown>[] = [];
+
+            for (const delId of this.removedVariantIds()) {
+              ops.push(this.api.deleteVariante(delId));
+            }
+
+            for (const d of drafts) {
+              const cleanName = d.nombre_variante.trim();
+              const cleanStock = Math.max(0, Math.floor(Number(d.piezas_disponibles) || 0));
+              if (!d.id) {
+                ops.push(
+                  this.api.createVariante(editando.id, {
+                    nombre_variante: cleanName,
+                    piezas_disponibles: cleanStock,
+                  })
+                );
+              } else if (
+                cleanName !== d.originalNombre ||
+                cleanStock !== d.originalStock
+              ) {
+                ops.push(
+                  this.api.updateVariante(d.id, {
+                    nombre_variante: cleanName,
+                    piezas_disponibles: cleanStock,
+                  })
+                );
+              }
+            }
+
+            if (fotoPendiente) {
+              ops.push(this.api.uploadProductoImagen(editando.id, fotoPendiente));
+            }
+
+            const runner$: Observable<unknown> = ops.length > 0 ? forkJoin(ops) : of(null);
+            runner$.subscribe({
+              next: () => {
+                this.finalizarGuardado(
+                  `"${updated.nombre}" actualizado. Costo unitario: $${updated.costo_por_pieza.toFixed(2)}.`
+                );
+              },
+              error: (err: { error?: { detail?: string } }) => {
+                this.saving.set(false);
+                this.modalError.set(
+                  err?.error?.detail ||
+                    'Se guardó el producto, pero hubo un error al actualizar una variante o la foto.'
+                );
+                this.cargarInventario();
+              },
+            });
+          },
+          error: (err) => {
+            this.saving.set(false);
+            this.modalError.set(err?.error?.detail || 'No se pudo actualizar el producto.');
+          },
+        });
     }
+  }
+
+  private finalizarGuardado(mensaje: string): void {
+    this.saving.set(false);
+    this.showModal.set(false);
+    this.feedback.set({ type: 'success', text: mensaje });
+    this.cargarInventario();
   }
 }

@@ -1,22 +1,37 @@
 from datetime import date, datetime
 from enum import Enum
 from sqlalchemy import (
-    Column, Integer, String, Float, Date, DateTime, 
+    Column, Integer, String, Float, Date, DateTime,
     ForeignKey, Text, Enum as SqlEnum, Boolean
 )
 from sqlalchemy.orm import relationship
 from database import Base
+
 
 class OrderStatus(str, Enum):
     PENDIENTE = "Pendiente"
     LIQUIDADO = "Liquidado"
     CANCELADO = "Cancelado"
 
+
 class ExpenseCategory(str, Enum):
     MATERIALES_ENTREGA = "Materiales de entrega"
     PUBLICIDAD_HERRAMIENTAS = "Publicidad y herramientas digitales"
     OPERATIVO_DIARIO = "Gasto operativo diario"
     COMPRA_MERCANCIA = "Compra de mercancía"
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nombre = Column(String(120), nullable=False)
+    username = Column(String(60), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=False)
+    rol = Column(String(30), nullable=False, default="admin")
+    activo = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
 
 class Customer(Base):
     __tablename__ = "customers"
@@ -29,6 +44,7 @@ class Customer(Base):
 
     orders = relationship("Order", back_populates="customer")
 
+
 class Product(Base):
     __tablename__ = "products"
 
@@ -39,12 +55,36 @@ class Product(Base):
     piezas_por_paquete = Column(Integer, nullable=False, default=1)
     precio_paquete = Column(Float, nullable=False, default=0.0)
     costo_por_pieza = Column(Float, nullable=False, default=0.0)
-    
+    imagen_url = Column(String(255), nullable=True)
+
     piezas_disponibles = Column(Integer, nullable=False, default=0)
     piezas_apartadas = Column(Integer, nullable=False, default=0)
     piezas_vendidas = Column(Integer, nullable=False, default=0)
 
+    variants = relationship(
+        "ProductVariant",
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductVariant.id",
+    )
     order_items = relationship("OrderItem", back_populates="product")
+
+
+class ProductVariant(Base):
+    __tablename__ = "product_variants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    nombre_variante = Column(String(100), nullable=False)
+    imagen_url = Column(String(255), nullable=True)
+
+    piezas_disponibles = Column(Integer, nullable=False, default=0)
+    piezas_apartadas = Column(Integer, nullable=False, default=0)
+    piezas_vendidas = Column(Integer, nullable=False, default=0)
+
+    product = relationship("Product", back_populates="variants")
+    order_items = relationship("OrderItem", back_populates="variant")
+
 
 class Order(Base):
     __tablename__ = "orders"
@@ -54,7 +94,7 @@ class Order(Base):
     fecha_creacion = Column(Date, nullable=False, default=date.today)
     fecha_limite = Column(Date, nullable=True)
     estado = Column(SqlEnum(OrderStatus), default=OrderStatus.PENDIENTE, nullable=False)
-    
+
     total_orden = Column(Float, nullable=False, default=0.0)
     costo_total = Column(Float, nullable=False, default=0.0)
     total_pagado = Column(Float, nullable=False, default=0.0)
@@ -65,13 +105,15 @@ class Order(Base):
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
     payments = relationship("Payment", back_populates="order", cascade="all, delete-orphan")
 
+
 class OrderItem(Base):
     __tablename__ = "order_items"
 
     id = Column(Integer, primary_key=True, index=True)
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
-    
+    variant_id = Column(Integer, ForeignKey("product_variants.id"), nullable=True)
+
     cantidad = Column(Integer, nullable=False, default=1)
     precio_unitario = Column(Float, nullable=False)
     costo_pieza = Column(Float, nullable=False)
@@ -81,6 +123,8 @@ class OrderItem(Base):
 
     order = relationship("Order", back_populates="items")
     product = relationship("Product", back_populates="order_items")
+    variant = relationship("ProductVariant", back_populates="order_items")
+
 
 class Payment(Base):
     __tablename__ = "payments"
@@ -93,6 +137,7 @@ class Payment(Base):
 
     order = relationship("Order", back_populates="payments")
 
+
 class Expense(Base):
     __tablename__ = "expenses"
 
@@ -101,8 +146,11 @@ class Expense(Base):
     concepto = Column(String(200), nullable=False)
     cantidad_comprada = Column(String(50), nullable=True)
     costo_total = Column(Float, nullable=False)
+    monto_ventas = Column(Float, nullable=False, default=0.0)
+    monto_aportacion_personal = Column(Float, nullable=False, default=0.0)
     categoria = Column(SqlEnum(ExpenseCategory), nullable=False)
     es_recuperable = Column(Boolean, default=False)
+
 
 class WeeklyCut(Base):
     __tablename__ = "weekly_cuts"
@@ -111,13 +159,13 @@ class WeeklyCut(Base):
     inicio_semana = Column(Date, nullable=False)
     fin_semana = Column(Date, nullable=False)
     etapa = Column(Integer, nullable=False, default=1)
-    
+
     efectivo_inicial = Column(Float, nullable=False, default=0.0)
     ventas_cobradas = Column(Float, nullable=False, default=0.0)
     costo_productos_vendidos = Column(Float, nullable=False, default=0.0)
     gastos_negocio = Column(Float, nullable=False, default=0.0)
     ganancia_disponible = Column(Float, nullable=False, default=0.0)
-    
+
     monto_mi_retiro = Column(Float, nullable=False, default=0.0)
     monto_hermana = Column(Float, nullable=False, default=0.0)
     monto_reinversion = Column(Float, nullable=False, default=0.0)

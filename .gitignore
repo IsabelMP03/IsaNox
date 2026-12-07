@@ -30,7 +30,7 @@ yarn-error.log*
 !.env.example
 
 # ==========================================
-# Bases de datos SQLite locales
+# Bases de datos SQLite locales y archivos subidos
 # ==========================================
 *.db
 *.db-journal
@@ -38,6 +38,8 @@ yarn-error.log*
 *.db-shm
 *.sqlite
 *.sqlite3
+uploads/
+isanox-backend/uploads/
 
 # ==========================================
 # Sistema operativo, IDEs y logs

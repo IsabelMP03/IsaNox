@@ -2,7 +2,7 @@
   <div>
     <h1 class="page-title">Inventario de Productos</h1>
     <p class="page-subtitle">
-      Control de existencias, costos por pieza calculados automáticamente y alertas de reabastecimiento.
+      Control de existencias, fotografías, variantes por color o modelo y costos por pieza automáticos.
     </p>
   </div>
   <button type="button" class="btn btn-primary" (click)="abrirModalNuevo()">
@@ -57,6 +57,14 @@
       <button
         type="button"
         class="filter-pill"
+        [class.active]="filtro() === 'optimos'"
+        (click)="filtro.set('optimos')"
+      >
+        Óptimos ({{ alertas().optimos }})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
         [class.active]="filtro() === 'stock_bajo'"
         (click)="filtro.set('stock_bajo')"
       >
@@ -76,7 +84,7 @@
       <input
         type="text"
         class="form-control"
-        placeholder="Buscar cosmético o presentación..."
+        placeholder="Buscar cosmético, presentación o color..."
         [ngModel]="busqueda()"
         (ngModelChange)="busqueda.set($event)"
       />
@@ -84,7 +92,7 @@
   </div>
 </section>
 
-<!-- Tabla de productos -->
+<!-- Tabla de productos con foto y badges de colores -->
 <section class="card">
   @if (loading()) {
     <div class="empty-state">Cargando inventario...</div>
@@ -95,7 +103,7 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th>Producto</th>
+            <th>Producto &amp; Colores</th>
             <th class="text-right">Precio Público</th>
             <th class="text-right">Paquete</th>
             <th class="text-right">Costo / Pieza</th>
@@ -111,9 +119,53 @@
           @for (prod of productosFiltrados(); track prod.id) {
             <tr [class.row-alert]="prod.costo_por_pieza <= 0 || prod.piezas_disponibles <= 2">
               <td>
-                <div class="prod-name">{{ prod.nombre }}</div>
-                <div class="prod-pres">{{ prod.presentacion || 'Sin presentación' }}</div>
+                <div class="prod-cell">
+                  <label
+                    class="thumb-upload-box"
+                    [class.is-uploading]="uploadingPhotoId() === prod.id"
+                    title="Haz clic para subir o cambiar foto"
+                  >
+                    @if (getProductThumb(prod); as thumbUrl) {
+                      <img [src]="thumbUrl" [alt]="prod.nombre" class="prod-thumb" />
+                    } @else {
+                      <div class="prod-placeholder" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M12 3l1.9 4.6L19 9.5l-4.2 3.3 1.3 5.2L12 15.2 7.9 18l1.3-5.2L5 9.5l5.1-1.9L12 3z"></path>
+                        </svg>
+                      </div>
+                    }
+                    <span class="thumb-hover-label">
+                      {{ uploadingPhotoId() === prod.id ? '...' : 'Foto' }}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      class="hidden-file-input"
+                      (change)="onQuickPhotoSelected(prod, $event)"
+                    />
+                  </label>
+
+                  <div class="prod-info">
+                    <div class="prod-name">{{ prod.nombre }}</div>
+                    <div class="prod-pres">{{ prod.presentacion || 'Sin presentación' }}</div>
+
+                    @if (prod.variants && prod.variants.length > 0) {
+                      <div class="variant-badges">
+                        @for (v of prod.variants; track v.id) {
+                          <span
+                            class="variant-chip"
+                            [class.v-out]="v.piezas_disponibles === 0"
+                            [class.v-low]="v.piezas_disponibles > 0 && v.piezas_disponibles <= 2"
+                          >
+                            {{ v.nombre_variante }}: <strong>{{ v.piezas_disponibles }}</strong>
+                          </span>
+                        }
+                      </div>
+                    }
+                  </div>
+                </div>
               </td>
+
               <td class="text-right">
                 <strong>{{ prod.precio_publico | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
               </td>
@@ -169,10 +221,10 @@
   }
 </section>
 
-<!-- Modal Agregar / Editar Producto -->
+<!-- Modal Agregar / Editar Producto (con Foto y Variantes) -->
 @if (showModal()) {
   <div class="modal-backdrop" (click)="cerrarModal()">
-    <div class="modal-card" (click)="$event.stopPropagation()">
+    <div class="modal-card modal-lg" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <h3>{{ editingProduct() ? 'Editar Producto' : 'Agregar Nuevo Producto' }}</h3>
         <button type="button" class="modal-close" (click)="cerrarModal()">×</button>
@@ -183,42 +235,68 @@
           <div class="alert alert-error">{{ err }}</div>
         }
 
-        <div class="form-group">
-          <label class="form-label" for="prodNombre">Nombre del producto *</label>
-          <input
-            id="prodNombre"
-            type="text"
-            class="form-control"
-            placeholder="Ej. Gloss mágico cereza"
-            [ngModel]="formNombre()"
-            (ngModelChange)="formNombre.set($event)"
-          />
-        </div>
-
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label class="form-label" for="prodPres">Presentación</label>
+        <!-- Foto + Nombre -->
+        <div class="modal-top-photo-row">
+          <label class="modal-photo-picker" title="Subir o cambiar imagen">
+            @if (modalPhotoPreview(); as preview) {
+              <img [src]="preview" alt="Vista previa" class="modal-photo-img" />
+            } @else {
+              <div class="modal-photo-empty">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+                <span>Subir foto</span>
+              </div>
+            }
             <input
-              id="prodPres"
-              type="text"
-              class="form-control"
-              placeholder="Paquete completo / Docena"
-              [ngModel]="formPresentacion()"
-              (ngModelChange)="formPresentacion.set($event)"
+              type="file"
+              accept="image/*"
+              class="hidden-file-input"
+              (change)="onModalPhotoSelected($event)"
             />
-          </div>
+          </label>
 
-          <div class="form-group">
-            <label class="form-label" for="prodPrecioPub">Precio al público ($) *</label>
-            <input
-              id="prodPrecioPub"
-              type="number"
-              min="0"
-              step="0.5"
-              class="form-control"
-              [ngModel]="formPrecioPublico()"
-              (ngModelChange)="formPrecioPublico.set($event)"
-            />
+          <div class="modal-top-fields">
+            <div class="form-group">
+              <label class="form-label" for="prodNombre">Nombre del producto *</label>
+              <input
+                id="prodNombre"
+                type="text"
+                class="form-control"
+                placeholder="Ej. Moño satín, Gloss mágico..."
+                [ngModel]="formNombre()"
+                (ngModelChange)="formNombre.set($event)"
+              />
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label" for="prodPres">Presentación</label>
+                <input
+                  id="prodPres"
+                  type="text"
+                  class="form-control"
+                  placeholder="Paquete completo / Docena"
+                  [ngModel]="formPresentacion()"
+                  (ngModelChange)="formPresentacion.set($event)"
+                />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="prodPrecioPub">Precio al público ($) *</label>
+                <input
+                  id="prodPrecioPub"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  class="form-control"
+                  [ngModel]="formPrecioPublico()"
+                  (ngModelChange)="formPrecioPublico.set($event)"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
@@ -249,16 +327,77 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="prodStock">Stock disponible</label>
+            <label class="form-label" for="prodStock">
+              Stock disponible {{ hasDraftVariants() ? '(auto)' : '' }}
+            </label>
             <input
               id="prodStock"
               type="number"
               min="0"
               class="form-control"
-              [ngModel]="formPiezasDisponibles()"
+              [disabled]="hasDraftVariants()"
+              [ngModel]="stockTotalCalculado()"
               (ngModelChange)="formPiezasDisponibles.set($event)"
             />
           </div>
+        </div>
+
+        <!-- Sección Dinámica: Colores / Modelos (Variantes) -->
+        <div class="variants-section">
+          <div class="variants-header">
+            <div>
+              <strong class="variants-title">Colores / Modelos (Variantes)</strong>
+              <span class="variants-subtitle">
+                Opcional. Si agregas tonos, el stock total ({{ stockTotalCalculado() }} pzas) se calculará automáticamente.
+              </span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="agregarFilaVariante()">
+              + Agregar color / modelo
+            </button>
+          </div>
+
+          @if (variantDrafts().length === 0) {
+            <div class="variants-empty">
+              Sin variantes. El stock se controla directamente sobre el producto general.
+            </div>
+          } @else {
+            <div class="variants-list">
+              @for (v of variantDrafts(); track v.tempKey) {
+                <div class="variant-row">
+                  <input
+                    type="text"
+                    class="form-control"
+                    placeholder="Ej. Rosa, Negro, Tono 01..."
+                    [ngModel]="v.nombre_variante"
+                    (ngModelChange)="actualizarNombreVariante(v.tempKey, $event)"
+                  />
+                  <div class="variant-qty-wrap">
+                    <span class="variant-qty-label">Disp.</span>
+                    <input
+                      type="number"
+                      min="0"
+                      class="form-control variant-qty-input"
+                      [ngModel]="v.piezas_disponibles"
+                      (ngModelChange)="actualizarStockVariante(v.tempKey, $event)"
+                    />
+                  </div>
+                  @if (v.piezas_apartadas || v.piezas_vendidas) {
+                    <span class="variant-meta-pill" title="Apartadas / Vendidas">
+                      {{ v.piezas_apartadas || 0 }} ap · {{ v.piezas_vendidas || 0 }} vnd
+                    </span>
+                  }
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    title="Eliminar color/modelo"
+                    (click)="quitarFilaVariante(v)"
+                  >
+                    ✕
+                  </button>
+                </div>
+              }
+            </div>
+          }
         </div>
 
         <!-- Previsualización del costo calculado -->

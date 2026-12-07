@@ -16,6 +16,77 @@
   flex: 0 1 320px;
 }
 
+/* Celda de producto con foto + variantes */
+.prod-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 240px;
+}
+
+.thumb-upload-box {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  border-radius: 10px;
+  border: 1px solid var(--color-stardust);
+  background: var(--color-moonlight-silver);
+  overflow: hidden;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-upload-box.is-uploading {
+  opacity: 0.65;
+}
+
+.prod-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.prod-placeholder {
+  color: var(--color-celestial-purple);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-hover-label {
+  position: absolute;
+  inset: 0;
+  background: rgba(42, 32, 54, 0.72);
+  color: #FFFFFF;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.thumb-upload-box:hover .thumb-hover-label,
+.thumb-upload-box.is-uploading .thumb-hover-label {
+  opacity: 1;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.prod-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .prod-name {
   font-weight: 600;
   color: var(--color-deep-plum);
@@ -24,6 +95,35 @@
 .prod-pres {
   font-size: 0.76rem;
   color: var(--color-text-muted);
+}
+
+.variant-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.variant-chip {
+  font-size: 0.71rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-moonlight-silver);
+  border: 1px solid var(--color-stardust);
+  color: var(--color-mystic-purple);
+  white-space: nowrap;
+}
+
+.variant-chip.v-low {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning-text);
+}
+
+.variant-chip.v-out {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-text);
 }
 
 .pkg-cell {
@@ -84,6 +184,135 @@
 
 .row-alert {
   background-color: rgba(254, 242, 242, 0.35);
+}
+
+/* Modal Foto + Variantes */
+.modal-top-photo-row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+@media (max-width: 600px) {
+  .modal-top-photo-row {
+    flex-direction: column;
+  }
+}
+
+.modal-photo-picker {
+  width: 112px;
+  height: 112px;
+  border-radius: 14px;
+  border: 2px dashed var(--color-soft-lavender);
+  background: var(--color-moonlight-silver);
+  overflow: hidden;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease;
+}
+
+.modal-photo-picker:hover {
+  border-color: var(--color-mystic-purple);
+}
+
+.modal-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.modal-photo-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-cosmic-violet);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.modal-top-fields {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.variants-section {
+  background: var(--color-moonlight-silver);
+  border: 1px solid var(--color-stardust);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.variants-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.variants-title {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--color-deep-plum);
+}
+
+.variants-subtitle {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--color-text-muted);
+}
+
+.variants-empty {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  text-align: center;
+  padding: 8px;
+}
+
+.variants-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.variant-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.variant-qty-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.variant-qty-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.variant-qty-input {
+  width: 78px;
+  text-align: center;
+}
+
+.variant-meta-pill {
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .cost-preview {

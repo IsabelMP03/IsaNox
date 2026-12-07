@@ -6,7 +6,10 @@ import {
   EXPENSE_CATEGORIES,
   Expense,
   ExpenseCategory,
+  ExpenseSummary,
 } from '../../models/isanox.models';
+
+type OrigenDinero = 'personal' | 'negocio' | 'mixto';
 
 @Component({
   selector: 'app-gastos',
@@ -20,6 +23,19 @@ export class GastosComponent implements OnInit {
 
   readonly categorias = EXPENSE_CATEGORIES;
   readonly gastos = signal<Expense[]>([]);
+  readonly resumen = signal<ExpenseSummary>({
+    total_aportacion_personal: 0,
+    total_recuperado_cortes: 0,
+    falta_por_recuperar: 0,
+    porcentaje_recuperado: 0,
+    total_inversion_mercancia: 0,
+    mercancia_desde_ventas: 0,
+    mercancia_aportacion_personal: 0,
+    total_gastos_operativos: 0,
+    total_general: 0,
+    cantidad_movimientos: 0,
+  });
+
   readonly loading = signal(false);
   readonly saving = signal(false);
 
@@ -27,26 +43,23 @@ export class GastosComponent implements OnInit {
   readonly busqueda = signal('');
   readonly feedback = signal<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Formulario nuevo gasto
+  // Formulario unificado de nuevo movimiento
   readonly concepto = signal('');
   readonly cantidadComprada = signal('1 pieza');
-  readonly costoTotal = signal<number | null>(null);
   readonly categoria = signal<ExpenseCategory>('Materiales de entrega');
-  readonly esRecuperable = signal(false);
   readonly fecha = signal(this.todayStr());
+  readonly origenDinero = signal<OrigenDinero>('personal');
+  readonly costoUnico = signal<number | null>(null);
+  readonly mixtoNegocio = signal<number | null>(null);
+  readonly mixtoPersonal = signal<number | null>(null);
 
-  readonly resumen = computed(() => {
-    const lista = this.gastos();
-    return {
-      totalGeneral: lista.reduce((acc, g) => acc + g.costo_total, 0),
-      totalRecuperable: lista
-        .filter((g) => g.es_recuperable)
-        .reduce((acc, g) => acc + g.costo_total, 0),
-      totalOperativo: lista
-        .filter((g) => g.categoria === 'Gasto operativo diario')
-        .reduce((acc, g) => acc + g.costo_total, 0),
-      cantidad: lista.length,
-    };
+  readonly totalMixtoPreview = computed(
+    () => (Number(this.mixtoNegocio()) || 0) + (Number(this.mixtoPersonal()) || 0)
+  );
+
+  readonly inversionRecuperada = computed(() => {
+    const r = this.resumen();
+    return r.total_aportacion_personal > 0 && r.falta_por_recuperar <= 0;
   });
 
   readonly gastosFiltrados = computed(() => {
@@ -64,6 +77,27 @@ export class GastosComponent implements OnInit {
     });
   });
 
+  // Modal Editar Movimiento
+  readonly editTarget = signal<Expense | null>(null);
+  readonly editConcepto = signal('');
+  readonly editCantidad = signal('');
+  readonly editCategoria = signal<ExpenseCategory>('Materiales de entrega');
+  readonly editFecha = signal('');
+  readonly editOrigen = signal<OrigenDinero>('personal');
+  readonly editCostoUnico = signal<number | null>(null);
+  readonly editMixtoNegocio = signal<number | null>(null);
+  readonly editMixtoPersonal = signal<number | null>(null);
+  readonly savingEdit = signal(false);
+  readonly editError = signal<string | null>(null);
+
+  readonly editTotalMixtoPreview = computed(
+    () => (Number(this.editMixtoNegocio()) || 0) + (Number(this.editMixtoPersonal()) || 0)
+  );
+
+  // Modal Confirmar Eliminación
+  readonly deleteTarget = signal<Expense | null>(null);
+  readonly deleting = signal(false);
+
   ngOnInit(): void {
     this.cargarGastos();
   }
@@ -71,8 +105,9 @@ export class GastosComponent implements OnInit {
   cargarGastos(): void {
     this.loading.set(true);
     this.api.getGastos().subscribe({
-      next: (data) => {
-        this.gastos.set(data);
+      next: (res) => {
+        this.resumen.set(res.resumen);
+        this.gastos.set(res.gastos);
         this.loading.set(false);
       },
       error: () => {
@@ -85,17 +120,49 @@ export class GastosComponent implements OnInit {
     });
   }
 
+  onCategoriaChange(cat: ExpenseCategory): void {
+    this.categoria.set(cat);
+    if (cat === 'Gasto operativo diario') {
+      this.origenDinero.set('negocio');
+    } else if (cat === 'Materiales de entrega' || cat === 'Publicidad y herramientas digitales') {
+      this.origenDinero.set('personal');
+    }
+  }
+
   registrarGasto(): void {
     this.feedback.set(null);
     const concepto = this.concepto().trim();
-    const costo = Number(this.costoTotal());
-
     if (!concepto) {
-      this.feedback.set({ type: 'error', text: 'Ingresa el concepto del gasto.' });
+      this.feedback.set({ type: 'error', text: 'Ingresa el concepto del movimiento.' });
       return;
     }
-    if (!costo || costo <= 0) {
-      this.feedback.set({ type: 'error', text: 'El costo total debe ser mayor a $0.' });
+
+    const origen = this.origenDinero();
+    let montoVentas = 0;
+    let montoPersonal = 0;
+
+    if (origen === 'mixto') {
+      montoVentas = Math.max(0, Number(this.mixtoNegocio()) || 0);
+      montoPersonal = Math.max(0, Number(this.mixtoPersonal()) || 0);
+    } else {
+      const monto = Number(this.costoUnico());
+      if (!monto || monto <= 0) {
+        this.feedback.set({ type: 'error', text: 'El monto total debe ser mayor a $0.' });
+        return;
+      }
+      if (origen === 'personal') {
+        montoPersonal = monto;
+      } else {
+        montoVentas = monto;
+      }
+    }
+
+    const total = Number((montoVentas + montoPersonal).toFixed(2));
+    if (total <= 0) {
+      this.feedback.set({
+        type: 'error',
+        text: 'Ingresa al menos un monto mayor a $0 en el desglose.',
+      });
       return;
     }
 
@@ -104,9 +171,11 @@ export class GastosComponent implements OnInit {
       .createGasto({
         concepto,
         cantidad_comprada: this.cantidadComprada().trim() || '1 pieza',
-        costo_total: costo,
+        costo_total: total,
+        monto_ventas: montoVentas,
+        monto_aportacion_personal: montoPersonal,
         categoria: this.categoria(),
-        es_recuperable: this.esRecuperable(),
+        es_recuperable: montoPersonal > 0,
         fecha: this.fecha() || this.todayStr(),
       })
       .subscribe({
@@ -114,12 +183,13 @@ export class GastosComponent implements OnInit {
           this.saving.set(false);
           this.concepto.set('');
           this.cantidadComprada.set('1 pieza');
-          this.costoTotal.set(null);
-          this.esRecuperable.set(false);
+          this.costoUnico.set(null);
+          this.mixtoNegocio.set(null);
+          this.mixtoPersonal.set(null);
           this.fecha.set(this.todayStr());
           this.feedback.set({
             type: 'success',
-            text: `Gasto "${created.concepto}" por $${created.costo_total.toFixed(2)} registrado correctamente.`,
+            text: `Movimiento "${created.concepto}" por $${created.costo_total.toFixed(2)} registrado.`,
           });
           this.cargarGastos();
         },
@@ -127,10 +197,138 @@ export class GastosComponent implements OnInit {
           this.saving.set(false);
           this.feedback.set({
             type: 'error',
-            text: err?.error?.detail || 'No se pudo registrar el gasto.',
+            text: err?.error?.detail || 'No se pudo registrar el movimiento.',
           });
         },
       });
+  }
+
+  // ---- Editar Movimiento ----
+  abrirModalEditar(gasto: Expense): void {
+    this.editTarget.set(gasto);
+    this.editConcepto.set(gasto.concepto);
+    this.editCantidad.set(gasto.cantidad_comprada || '');
+    this.editCategoria.set(gasto.categoria);
+    this.editFecha.set(gasto.fecha);
+    this.editError.set(null);
+
+    if (gasto.monto_ventas > 0 && gasto.monto_aportacion_personal > 0) {
+      this.editOrigen.set('mixto');
+      this.editMixtoNegocio.set(gasto.monto_ventas);
+      this.editMixtoPersonal.set(gasto.monto_aportacion_personal);
+      this.editCostoUnico.set(gasto.costo_total);
+    } else if (gasto.monto_aportacion_personal > 0 || gasto.es_recuperable) {
+      this.editOrigen.set('personal');
+      this.editCostoUnico.set(gasto.costo_total);
+      this.editMixtoNegocio.set(0);
+      this.editMixtoPersonal.set(gasto.costo_total);
+    } else {
+      this.editOrigen.set('negocio');
+      this.editCostoUnico.set(gasto.costo_total);
+      this.editMixtoNegocio.set(gasto.costo_total);
+      this.editMixtoPersonal.set(0);
+    }
+  }
+
+  cerrarModalEditar(): void {
+    this.editTarget.set(null);
+  }
+
+  guardarEdicion(): void {
+    const target = this.editTarget();
+    if (!target) return;
+    this.editError.set(null);
+
+    const concepto = this.editConcepto().trim();
+    if (!concepto) {
+      this.editError.set('El concepto no puede estar vacío.');
+      return;
+    }
+
+    const origen = this.editOrigen();
+    let montoVentas = 0;
+    let montoPersonal = 0;
+
+    if (origen === 'mixto') {
+      montoVentas = Math.max(0, Number(this.editMixtoNegocio()) || 0);
+      montoPersonal = Math.max(0, Number(this.editMixtoPersonal()) || 0);
+    } else {
+      const monto = Number(this.editCostoUnico());
+      if (!monto || monto <= 0) {
+        this.editError.set('El costo total debe ser mayor a $0.');
+        return;
+      }
+      if (origen === 'personal') {
+        montoPersonal = monto;
+      } else {
+        montoVentas = monto;
+      }
+    }
+
+    const total = Number((montoVentas + montoPersonal).toFixed(2));
+    if (total <= 0) {
+      this.editError.set('El total del movimiento debe ser mayor a $0.');
+      return;
+    }
+
+    this.savingEdit.set(true);
+    this.api
+      .updateGasto(target.id, {
+        concepto,
+        cantidad_comprada: this.editCantidad().trim() || '1 pieza',
+        categoria: this.editCategoria(),
+        fecha: this.editFecha() || target.fecha,
+        costo_total: total,
+        monto_ventas: montoVentas,
+        monto_aportacion_personal: montoPersonal,
+        es_recuperable: montoPersonal > 0,
+      })
+      .subscribe({
+        next: (updated) => {
+          this.savingEdit.set(false);
+          this.editTarget.set(null);
+          this.feedback.set({
+            type: 'success',
+            text: `Movimiento "${updated.concepto}" actualizado a $${updated.costo_total.toFixed(2)}.`,
+          });
+          this.cargarGastos();
+        },
+        error: (err) => {
+          this.savingEdit.set(false);
+          this.editError.set(err?.error?.detail || 'No se pudo actualizar el movimiento.');
+        },
+      });
+  }
+
+  // ---- Eliminar Movimiento ----
+  pedirEliminacion(gasto: Expense): void {
+    this.deleteTarget.set(gasto);
+  }
+
+  confirmarEliminacion(): void {
+    const target = this.deleteTarget();
+    if (!target) return;
+
+    this.deleting.set(true);
+    this.api.deleteGasto(target.id).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        this.deleteTarget.set(null);
+        this.feedback.set({
+          type: 'success',
+          text: `Movimiento "${target.concepto}" eliminado del historial.`,
+        });
+        this.cargarGastos();
+      },
+      error: (err) => {
+        this.deleting.set(false);
+        this.deleteTarget.set(null);
+        this.feedback.set({
+          type: 'error',
+          text: err?.error?.detail || 'No se pudo eliminar el movimiento.',
+        });
+      },
+    });
   }
 
   private todayStr(): string {

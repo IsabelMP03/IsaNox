@@ -7,6 +7,9 @@ import {
   CustomerWithOrders,
   Expense,
   ExpenseCreate,
+  ExpensesResponse,
+  ExpenseSummary,
+  ExpenseUpdate,
   InventoryResponse,
   Order,
   OrderCreate,
@@ -16,6 +19,9 @@ import {
   Product,
   ProductCreate,
   ProductUpdate,
+  ProductVariant,
+  VariantCreate,
+  VariantUpdate,
   WeeklyCut,
   WeeklyCutCalculation,
   WeeklyCutCreate,
@@ -28,7 +34,15 @@ export class ApiService {
   private readonly http = inject(HttpClient);
   readonly baseUrl = environment.apiUrl;
 
-  // 1. Inventario
+  getImageUrl(imagenUrl?: string | null): string | null {
+    if (!imagenUrl) return null;
+    if (imagenUrl.startsWith('http://') || imagenUrl.startsWith('https://')) {
+      return imagenUrl;
+    }
+    return `${this.baseUrl}${imagenUrl.startsWith('/') ? '' : '/'}${imagenUrl}`;
+  }
+
+  // 1. Inventario, Fotos y Variantes
   getProductos(): Observable<InventoryResponse> {
     return this.http.get<InventoryResponse>(`${this.baseUrl}/productos`);
   }
@@ -39,6 +53,37 @@ export class ApiService {
 
   updateProducto(productId: number, data: ProductUpdate): Observable<Product> {
     return this.http.patch<Product>(`${this.baseUrl}/productos/${productId}`, data);
+  }
+
+  uploadProductoImagen(
+    productId: number,
+    file: File
+  ): Observable<{ mensaje: string; imagen_url: string; full_url: string; producto: Product }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return this.http.post<{
+      mensaje: string;
+      imagen_url: string;
+      full_url: string;
+      producto: Product;
+    }>(`${this.baseUrl}/productos/${productId}/imagen`, formData);
+  }
+
+  createVariante(productId: number, data: VariantCreate): Observable<ProductVariant> {
+    return this.http.post<ProductVariant>(
+      `${this.baseUrl}/productos/${productId}/variantes`,
+      data
+    );
+  }
+
+  updateVariante(variantId: number, data: VariantUpdate): Observable<ProductVariant> {
+    return this.http.patch<ProductVariant>(`${this.baseUrl}/variantes/${variantId}`, data);
+  }
+
+  deleteVariante(variantId: number): Observable<{ mensaje: string; variant_id: number }> {
+    return this.http.delete<{ mensaje: string; variant_id: number }>(
+      `${this.baseUrl}/variantes/${variantId}`
+    );
   }
 
   // 2. Apartados y Ventas
@@ -101,15 +146,29 @@ export class ApiService {
   }
 
   // 3. Gastos y Materia Prima
-  getGastos(): Observable<Expense[]> {
-    return this.http.get<Expense[]>(`${this.baseUrl}/gastos`);
+  getGastos(): Observable<ExpensesResponse> {
+    return this.http.get<ExpensesResponse>(`${this.baseUrl}/gastos`);
+  }
+
+  getGastosResumen(): Observable<ExpenseSummary> {
+    return this.http.get<ExpenseSummary>(`${this.baseUrl}/gastos/resumen`);
   }
 
   createGasto(data: ExpenseCreate): Observable<Expense> {
     return this.http.post<Expense>(`${this.baseUrl}/gastos`, data);
   }
 
-  // 4. Corte Semanal
+  updateGasto(expenseId: number, data: ExpenseUpdate): Observable<Expense> {
+    return this.http.patch<Expense>(`${this.baseUrl}/gastos/${expenseId}`, data);
+  }
+
+  deleteGasto(expenseId: number): Observable<{ mensaje: string; id: number }> {
+    return this.http.delete<{ mensaje: string; id: number }>(
+      `${this.baseUrl}/gastos/${expenseId}`
+    );
+  }
+
+  // 4. Corte Semanal y Alcancía
   calcularCorteSemanal(
     inicioSemana: string,
     finSemana: string,

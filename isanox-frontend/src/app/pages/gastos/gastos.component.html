@@ -1,8 +1,8 @@
 <div class="page-header">
   <div>
-    <h1 class="page-title">Gastos &amp; Materia Prima</h1>
+    <h1 class="page-title">Gastos, Materia Prima &amp; Recuperación</h1>
     <p class="page-subtitle">
-      Registra materiales de entrega, publicidad, gastos operativos diarios y compras de mercancía.
+      Control unificado de gastos operativos, compras de mercancía y capital puesto de tu bolsa con descuento automático del 30% de tus cortes.
     </p>
   </div>
 </div>
@@ -14,32 +14,58 @@
   </div>
 }
 
-<!-- Resumen KPI -->
+<!-- 4 TARJETAS KPI OFICIALES ISANOX -->
 <section class="kpi-grid">
   <article class="kpi-card">
-    <span class="kpi-label">Total Registrado</span>
-    <span class="kpi-value">{{ resumen().totalGeneral | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-    <span class="kpi-helper">{{ resumen().cantidad }} movimientos en historial</span>
+    <span class="kpi-label">Puesto de mi Bolsa (Recuperable)</span>
+    <span class="kpi-value">
+      {{ resumen().total_aportacion_personal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+    </span>
+    <span class="kpi-helper">Capital personal en materia prima, herramientas y surtido</span>
+  </article>
+
+  <article class="kpi-card">
+    <span class="kpi-label">Ya Recuperado (30% Cortes)</span>
+    <span class="kpi-value">
+      {{ resumen().total_recuperado_cortes | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+    </span>
+    <div class="recovery-progress">
+      <div class="recovery-track">
+        <div class="recovery-fill" [style.width.%]="resumen().porcentaje_recuperado"></div>
+      </div>
+      <span class="recovery-pct">{{ resumen().porcentaje_recuperado }}%</span>
+    </div>
   </article>
 
   <article class="kpi-card highlight">
-    <span class="kpi-label">Inversión Recuperable</span>
-    <span class="kpi-value">{{ resumen().totalRecuperable | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-    <span class="kpi-helper">Base para recuperación en Etapa 1</span>
+    <span class="kpi-label">Falta por Recuperar</span>
+    <span class="kpi-value">
+      {{ resumen().falta_por_recuperar | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+    </span>
+    @if (inversionRecuperada()) {
+      <span class="stage2-ready-badge">¡Inversión recuperada! Lista para Etapa 2</span>
+    } @else {
+      <span class="kpi-helper">Se descuenta automáticamente al guardar cortes de Etapa 1</span>
+    }
   </article>
 
   <article class="kpi-card">
-    <span class="kpi-label">Gastos Operativos Diarios</span>
-    <span class="kpi-value">{{ resumen().totalOperativo | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-    <span class="kpi-helper">Se descuentan en el cálculo del corte semanal</span>
+    <span class="kpi-label">Inversión en Mercancía</span>
+    <span class="kpi-value">
+      {{ resumen().total_inversion_mercancia | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+    </span>
+    <span class="kpi-helper">
+      Alcancía: {{ resumen().mercancia_desde_ventas | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+      · Mi bolsa: {{ resumen().mercancia_aportacion_personal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+    </span>
   </article>
 </section>
 
-<!-- Layout en 2 columnas: Formulario + Tabla de historial -->
+<!-- Layout en 2 columnas: Formulario unificado + Tabla de historial -->
 <div class="expenses-layout">
-  <!-- Formulario -->
+  <!-- Formulario Unificado -->
   <section class="card form-card">
-    <div class="card-title">Registrar Nuevo Gasto</div>
+    <div class="card-title">Registrar Movimiento / Gasto</div>
 
     <form (ngSubmit)="registrarGasto()" class="expense-form">
       <div class="form-group">
@@ -49,7 +75,7 @@
           name="concepto"
           type="text"
           class="form-control"
-          placeholder="Ej. Bolsas de celofán, pasajes, pauta IG..."
+          placeholder="Ej. Bolsas de entrega, surtido, pasajes..."
           [ngModel]="concepto()"
           (ngModelChange)="concepto.set($event)"
           required
@@ -63,7 +89,7 @@
           name="categoria"
           class="form-select"
           [ngModel]="categoria()"
-          (ngModelChange)="categoria.set($event)"
+          (ngModelChange)="onCategoriaChange($event)"
         >
           @for (cat of categorias; track cat) {
             <option [value]="cat">{{ cat }}</option>
@@ -71,9 +97,81 @@
         </select>
       </div>
 
-      <div class="form-grid-2">
+      <!-- Selector claro de Origen del Dinero -->
+      <div class="form-group">
+        <label class="form-label">Origen del Dinero *</label>
+        <div class="origin-selector" role="group" aria-label="Origen del dinero">
+          <button
+            type="button"
+            class="origin-btn"
+            [class.active]="origenDinero() === 'personal'"
+            (click)="origenDinero.set('personal')"
+          >
+            <strong>De mi bolsa</strong>
+            <span>Recuperable</span>
+          </button>
+          <button
+            type="button"
+            class="origin-btn"
+            [class.active]="origenDinero() === 'negocio'"
+            (click)="origenDinero.set('negocio')"
+          >
+            <strong>Del negocio</strong>
+            <span>Ventas / Alcancía</span>
+          </button>
+          <button
+            type="button"
+            class="origin-btn"
+            [class.active]="origenDinero() === 'mixto'"
+            (click)="origenDinero.set('mixto')"
+          >
+            <strong>Mixto</strong>
+            <span>Negocio + Bolsa</span>
+          </button>
+        </div>
+      </div>
+
+      @if (origenDinero() === 'mixto') {
+        <div class="mixed-box">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="expMixtoNeg">Del negocio / Alcancía ($)</label>
+              <input
+                id="expMixtoNeg"
+                name="mixtoNegocio"
+                type="number"
+                min="0"
+                step="0.5"
+                class="form-control"
+                placeholder="0.00"
+                [ngModel]="mixtoNegocio()"
+                (ngModelChange)="mixtoNegocio.set($event)"
+              />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="expMixtoPer">De mi bolsa ($)</label>
+              <input
+                id="expMixtoPer"
+                name="mixtoPersonal"
+                type="number"
+                min="0"
+                step="0.5"
+                class="form-control"
+                placeholder="0.00"
+                [ngModel]="mixtoPersonal()"
+                (ngModelChange)="mixtoPersonal.set($event)"
+              />
+            </div>
+          </div>
+          <div class="mixed-total-line">
+            <span>Total del movimiento:</span>
+            <strong>{{ totalMixtoPreview() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+          </div>
+        </div>
+      } @else {
         <div class="form-group">
-          <label class="form-label" for="expCosto">Costo total ($) *</label>
+          <label class="form-label" for="expCosto">Monto total ($) *</label>
           <input
             id="expCosto"
             name="costo"
@@ -82,12 +180,14 @@
             step="0.5"
             class="form-control"
             placeholder="0.00"
-            [ngModel]="costoTotal()"
-            (ngModelChange)="costoTotal.set($event)"
+            [ngModel]="costoUnico()"
+            (ngModelChange)="costoUnico.set($event)"
             required
           />
         </div>
+      }
 
+      <div class="form-grid-2">
         <div class="form-group">
           <label class="form-label" for="expFecha">Fecha</label>
           <input
@@ -99,46 +199,34 @@
             (ngModelChange)="fecha.set($event)"
           />
         </div>
-      </div>
 
-      <div class="form-group">
-        <label class="form-label" for="expCantidad">Cantidad comprada</label>
-        <input
-          id="expCantidad"
-          name="cantidad"
-          type="text"
-          class="form-control"
-          placeholder="Ej. 100 bolsas / 1 paquete / 1 servicio"
-          [ngModel]="cantidadComprada()"
-          (ngModelChange)="cantidadComprada.set($event)"
-        />
-      </div>
-
-      <label class="checkbox-card" for="expRecuperable">
-        <input
-          id="expRecuperable"
-          name="esRecuperable"
-          type="checkbox"
-          [ngModel]="esRecuperable()"
-          (ngModelChange)="esRecuperable.set($event)"
-        />
-        <div>
-          <strong>Marcar como inversión recuperable</strong>
-          <span>Útil para materiales iniciales, herramientas o inversión de arranque.</span>
+        <div class="form-group">
+          <label class="form-label" for="expCantidad">Cantidad</label>
+          <input
+            id="expCantidad"
+            name="cantidad"
+            type="text"
+            class="form-control"
+            placeholder="Ej. 100 bolsas / 1 mes"
+            [ngModel]="cantidadComprada()"
+            (ngModelChange)="cantidadComprada.set($event)"
+          />
         </div>
-      </label>
+      </div>
 
       <button type="submit" class="btn btn-primary submit-btn" [disabled]="saving()">
-        {{ saving() ? 'Guardando gasto...' : 'Guardar Gasto' }}
+        {{ saving() ? 'Guardando...' : 'Guardar Movimiento' }}
       </button>
     </form>
   </section>
 
-  <!-- Historial -->
+  <!-- Tabla Unificada de Historial -->
   <section class="card history-card">
     <div class="card-title">
-      <span>Historial de Gastos</span>
-      <span class="badge badge-lavender">{{ gastosFiltrados().length }} registros</span>
+      <span>Historial Unificado de Movimientos</span>
+      <span class="badge badge-lavender">
+        {{ gastosFiltrados().length }} registros · Gastos op.: {{ resumen().total_gastos_operativos | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+      </span>
     </div>
 
     <div class="history-toolbar">
@@ -166,16 +254,16 @@
       <input
         type="text"
         class="form-control history-search"
-        placeholder="Buscar por concepto..."
+        placeholder="Buscar por concepto o cantidad..."
         [ngModel]="busqueda()"
         (ngModelChange)="busqueda.set($event)"
       />
     </div>
 
     @if (loading()) {
-      <div class="empty-state">Cargando gastos...</div>
+      <div class="empty-state">Cargando movimientos...</div>
     } @else if (gastosFiltrados().length === 0) {
-      <div class="empty-state">No hay gastos registrados con ese filtro.</div>
+      <div class="empty-state">No hay movimientos registrados con ese filtro.</div>
     } @else {
       <div class="table-wrapper">
         <table class="data-table">
@@ -185,8 +273,10 @@
               <th>Concepto</th>
               <th>Categoría</th>
               <th>Cantidad</th>
-              <th class="text-center">Inversión</th>
-              <th class="text-right">Costo</th>
+              <th class="text-right">Del Negocio</th>
+              <th class="text-right">De mi Bolsa</th>
+              <th class="text-right">Total</th>
+              <th class="text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -205,15 +295,42 @@
                   </span>
                 </td>
                 <td class="muted-cell">{{ gasto.cantidad_comprada || '—' }}</td>
-                <td class="text-center">
-                  @if (gasto.es_recuperable) {
-                    <span class="badge badge-success">Recuperable</span>
+                <td class="text-right">
+                  @if (gasto.monto_ventas > 0) {
+                    <span class="business-amt">
+                      {{ gasto.monto_ventas | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                    </span>
                   } @else {
-                    <span class="muted-cell">No</span>
+                    <span class="muted-cell">—</span>
+                  }
+                </td>
+                <td class="text-right">
+                  @if (gasto.monto_aportacion_personal > 0) {
+                    <span class="badge badge-success">
+                      {{ gasto.monto_aportacion_personal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                    </span>
+                  } @else {
+                    <span class="muted-cell">—</span>
                   }
                 </td>
                 <td class="text-right">
                   <strong>{{ gasto.costo_total | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                </td>
+                <td class="text-right actions-cell">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    (click)="abrirModalEditar(gasto)"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm"
+                    (click)="pedirEliminacion(gasto)"
+                  >
+                    Eliminar
+                  </button>
                 </td>
               </tr>
             }
@@ -223,3 +340,187 @@
     }
   </section>
 </div>
+
+<!-- MODAL: EDITAR MOVIMIENTO -->
+@if (editTarget(); as target) {
+  <div class="modal-backdrop" (click)="cerrarModalEditar()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Editar Movimiento #{{ target.id }}</h3>
+        <button type="button" class="modal-close" (click)="cerrarModalEditar()">×</button>
+      </div>
+
+      <div class="modal-body">
+        @if (editError(); as err) {
+          <div class="alert alert-error">{{ err }}</div>
+        }
+
+        <div class="form-group">
+          <label class="form-label" for="editConcepto">Concepto *</label>
+          <input
+            id="editConcepto"
+            type="text"
+            class="form-control"
+            [ngModel]="editConcepto()"
+            (ngModelChange)="editConcepto.set($event)"
+          />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="editCat">Categoría</label>
+            <select
+              id="editCat"
+              class="form-select"
+              [ngModel]="editCategoria()"
+              (ngModelChange)="editCategoria.set($event)"
+            >
+              @for (cat of categorias; track cat) {
+                <option [value]="cat">{{ cat }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="editFecha">Fecha</label>
+            <input
+              id="editFecha"
+              type="date"
+              class="form-control"
+              [ngModel]="editFecha()"
+              (ngModelChange)="editFecha.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="editCant">Cantidad</label>
+          <input
+            id="editCant"
+            type="text"
+            class="form-control"
+            [ngModel]="editCantidad()"
+            (ngModelChange)="editCantidad.set($event)"
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Origen del Dinero</label>
+          <div class="origin-selector">
+            <button
+              type="button"
+              class="origin-btn"
+              [class.active]="editOrigen() === 'personal'"
+              (click)="editOrigen.set('personal')"
+            >
+              <strong>De mi bolsa</strong>
+              <span>Recuperable</span>
+            </button>
+            <button
+              type="button"
+              class="origin-btn"
+              [class.active]="editOrigen() === 'negocio'"
+              (click)="editOrigen.set('negocio')"
+            >
+              <strong>Del negocio</strong>
+              <span>Ventas / Alcancía</span>
+            </button>
+            <button
+              type="button"
+              class="origin-btn"
+              [class.active]="editOrigen() === 'mixto'"
+              (click)="editOrigen.set('mixto')"
+            >
+              <strong>Mixto</strong>
+              <span>Negocio + Bolsa</span>
+            </button>
+          </div>
+        </div>
+
+        @if (editOrigen() === 'mixto') {
+          <div class="mixed-box">
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label" for="editMixNeg">Del negocio ($)</label>
+                <input
+                  id="editMixNeg"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  class="form-control"
+                  [ngModel]="editMixtoNegocio()"
+                  (ngModelChange)="editMixtoNegocio.set($event)"
+                />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="editMixPer">De mi bolsa ($)</label>
+                <input
+                  id="editMixPer"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  class="form-control"
+                  [ngModel]="editMixtoPersonal()"
+                  (ngModelChange)="editMixtoPersonal.set($event)"
+                />
+              </div>
+            </div>
+            <div class="mixed-total-line">
+              <span>Nuevo total:</span>
+              <strong>{{ editTotalMixtoPreview() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+          </div>
+        } @else {
+          <div class="form-group">
+            <label class="form-label" for="editCosto">Monto total ($) *</label>
+            <input
+              id="editCosto"
+              type="number"
+              min="0.5"
+              step="0.5"
+              class="form-control"
+              [ngModel]="editCostoUnico()"
+              (ngModelChange)="editCostoUnico.set($event)"
+            />
+          </div>
+        }
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalEditar()">Cancelar</button>
+        <button type="button" class="btn btn-primary" (click)="guardarEdicion()" [disabled]="savingEdit()">
+          {{ savingEdit() ? 'Guardando...' : 'Guardar Cambios' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- MODAL: CONFIRMAR ELIMINACIÓN -->
+@if (deleteTarget(); as target) {
+  <div class="modal-backdrop" (click)="deleteTarget.set(null)">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Eliminar Movimiento</h3>
+        <button type="button" class="modal-close" (click)="deleteTarget.set(null)">×</button>
+      </div>
+
+      <div class="modal-body">
+        <p>
+          ¿Confirmas que deseas eliminar <strong>{{ target.concepto }}</strong> por
+          <strong>{{ target.costo_total | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>?
+        </p>
+        <p class="muted-cell">
+          Los indicadores de recuperación y la alcancía de surtido se recalcularán automáticamente.
+        </p>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="deleteTarget.set(null)">Cancelar</button>
+        <button type="button" class="btn btn-danger" (click)="confirmarEliminacion()" [disabled]="deleting()">
+          {{ deleting() ? 'Eliminando...' : 'Sí, Eliminar' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

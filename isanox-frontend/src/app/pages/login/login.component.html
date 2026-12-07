@@ -1,0 +1,76 @@
+<div class="login-screen">
+  <div class="login-glow login-glow-top"></div>
+  <div class="login-glow login-glow-bottom"></div>
+
+  <div class="login-container">
+    <div class="login-brand">
+      <div class="login-logo-frame">
+        <img src="Logo_principal.png" alt="ISANOX Beauty" class="login-logo" />
+      </div>
+      <p class="login-tagline">Punto de Venta &amp; Administración</p>
+    </div>
+
+    <div class="login-card">
+      <div class="login-card-header">
+        <h1>Bienvenida</h1>
+        <p>Inicia sesión para gestionar ventas, apartados, inventario y cortes semanales.</p>
+      </div>
+
+      @if (error(); as err) {
+        <div class="alert alert-error login-alert">{{ err }}</div>
+      }
+
+      <form (ngSubmit)="iniciarSesion()" class="login-form">
+        <div class="form-group">
+          <label class="form-label" for="loginUsername">Usuario</label>
+          <input
+            id="loginUsername"
+            name="username"
+            type="text"
+            autocomplete="username"
+            class="form-control"
+            placeholder="Ej. admin"
+            [ngModel]="username()"
+            (ngModelChange)="username.set($event)"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="loginPassword">Contraseña</label>
+          <div class="password-field">
+            <input
+              id="loginPassword"
+              name="password"
+              [type]="showPassword() ? 'text' : 'password'"
+              autocomplete="current-password"
+              class="form-control"
+              placeholder="••••••••"
+              [ngModel]="password()"
+              (ngModelChange)="password.set($event)"
+              required
+            />
+            <button
+              type="button"
+              class="toggle-pass-btn"
+              (click)="showPassword.set(!showPassword())"
+              [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+            >
+              {{ showPassword() ? 'Ocultar' : 'Ver' }}
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary login-submit" [disabled]="loading()">
+          @if (loading()) {
+            Verificando acceso...
+          } @else {
+            Iniciar Sesión
+          }
+        </button>
+      </form>
+    </div>
+
+    <p class="login-footer">ISANOX Beauty · Sistema POS Protegido</p>
+  </div>
+</div>

@@ -24,7 +24,38 @@
 }
 
 <!-- =======================================================
-     FILA SUPERIOR COMPACTA: ALCANCÍA + CONTROLES DEL CORTE
+     4 KPIS PRINCIPALES ARRIBA (VENTAS COBRADAS RESALTADO)
+     ======================================================= -->
+@if (calculo(); as calc) {
+  <section class="kpi-grid">
+    <article class="kpi-card highlight">
+      <span class="kpi-label">Ventas Cobradas</span>
+      <span class="kpi-value">{{ calc.ventas_cobradas | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Cobros recibidos en el rango seleccionado</span>
+    </article>
+
+    <article class="kpi-card">
+      <span class="kpi-label">Costo Vendido (COGS)</span>
+      <span class="kpi-value">{{ calc.costo_productos_vendidos | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Regresa íntegro a mercancía</span>
+    </article>
+
+    <article class="kpi-card">
+      <span class="kpi-label">Ganancia Disponible</span>
+      <span class="kpi-value">{{ calc.ganancia_disponible | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Gastos op.: {{ calc.gastos_del_negocio | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+    </article>
+
+    <article class="kpi-card">
+      <span class="kpi-label">Volver a Invertir</span>
+      <span class="kpi-value">{{ calc.volver_a_invertir_con | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
+      <span class="kpi-helper">Costo + Reinversión ({{ calc.distribucion.reinversion | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }})</span>
+    </article>
+  </section>
+}
+
+<!-- =======================================================
+     ALCANCÍA + CONTROLES DEL CORTE SEMANAL
      ======================================================= -->
 <section class="top-hero-grid">
   <!-- Alcancía Acumulada para Surtir -->
@@ -87,22 +118,6 @@
           (ngModelChange)="finSemana.set($event); calcular()"
         />
       </div>
-
-      <div class="form-group">
-        <label class="form-label" for="efectivoInicial" title="Se guarda por separado; nunca se suma a ventas">
-          Efectivo inicial ($)
-        </label>
-        <input
-          id="efectivoInicial"
-          type="number"
-          min="0"
-          step="0.5"
-          class="form-control"
-          [ngModel]="efectivoInicial()"
-          (ngModelChange)="efectivoInicial.set($event); calcular()"
-          placeholder="0"
-        />
-      </div>
     </div>
 
     <div class="controls-bottom">
@@ -140,34 +155,9 @@
 </section>
 
 <!-- =======================================================
-     4 KPIS LIMPIOS DE LA SEMANA SELECCIONADA
+     GRÁFICAS VISUALES (2 COLUMNAS)
      ======================================================= -->
 @if (calculo(); as calc) {
-  <section class="kpi-grid">
-    <article class="kpi-card">
-      <span class="kpi-label">Ventas Cobradas</span>
-      <span class="kpi-value">{{ calc.ventas_cobradas | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-      <span class="kpi-helper">Caja inicial aparte: {{ calc.efectivo_inicial_caja | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-    </article>
-
-    <article class="kpi-card">
-      <span class="kpi-label">Costo Vendido (COGS)</span>
-      <span class="kpi-value">{{ calc.costo_productos_vendidos | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-      <span class="kpi-helper">Regresa íntegro a mercancía</span>
-    </article>
-
-    <article class="kpi-card">
-      <span class="kpi-label">Ganancia Disponible</span>
-      <span class="kpi-value">{{ calc.ganancia_disponible | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-      <span class="kpi-helper">Gastos op.: {{ calc.gastos_del_negocio | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-    </article>
-
-    <article class="kpi-card highlight">
-      <span class="kpi-label">Volver a Invertir</span>
-      <span class="kpi-value">{{ calc.volver_a_invertir_con | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</span>
-      <span class="kpi-helper">Costo + Reinversión ({{ calc.distribucion.reinversion | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }})</span>
-    </article>
-  </section>
 
   <!-- =======================================================
        GRÁFICAS VISUALES (2 COLUMNAS)
@@ -517,9 +507,30 @@
           />
         </div>
 
-        <p class="modal-category-note">
-          Categoría asignada automáticamente: <strong>Compra de mercancía</strong> (se descuenta de la alcancía y no afecta la ganancia operativa semanal).
-        </p>
+        @if (compraSplit(); as sp) {
+          @if (sp.costo > 0 && sp.excede) {
+            <div class="overflow-split-warning">
+              <strong>
+                Excede la alcancía por {{ sp.aportacionPersonal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}.
+              </strong>
+              <span>
+                Se descontarán
+                <strong>{{ sp.desdeAlcancia | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                de la alcancía y
+                <strong>{{ sp.aportacionPersonal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                se registrarán como <strong>Aportación Personal (Recuperable)</strong> en Gastos &amp; Materia Prima.
+              </span>
+            </div>
+          } @else if (sp.costo > 0) {
+            <p class="modal-category-note">
+              Se descontará al 100% (<strong>{{ sp.desdeAlcancia | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>) de tu alcancía de surtido, sin generar deuda personal.
+            </p>
+          } @else {
+            <p class="modal-category-note">
+              Categoría asignada automáticamente: <strong>Compra de mercancía</strong> (si excede tu alcancía, la diferencia se registra como Aportación Personal recuperable).
+            </p>
+          }
+        }
       </div>
 
       <div class="modal-footer">
@@ -530,7 +541,7 @@
           (click)="registrarCompraMercancia()"
           [disabled]="savingCompra()"
         >
-          {{ savingCompra() ? 'Registrando...' : 'Descontar de Alcancía' }}
+          {{ savingCompra() ? 'Registrando...' : compraSplit().excede ? 'Registrar Compra Mixta' : 'Descontar de Alcancía' }}
         </button>
       </div>
     </div>
