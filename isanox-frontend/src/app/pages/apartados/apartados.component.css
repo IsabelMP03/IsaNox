@@ -678,3 +678,59 @@
   color: var(--color-text-secondary);
   margin: 0;
 }
+
+@media (max-width: 768px) {
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-box {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .client-header {
+    padding: 13px 14px;
+    gap: 10px;
+  }
+
+  .client-identity {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .client-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .client-orders-panel {
+    padding: 10px 12px 12px;
+  }
+
+  .order-summary-row {
+    padding: 11px 12px;
+  }
+
+  .detail-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .action-group {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .action-group .btn {
+    flex: 1 1 auto;
+  }
+
+  .picker-results {
+    grid-template-columns: 1fr;
+  }
+
+  .anticipo-row {
+    flex-direction: column;
+  }
+}

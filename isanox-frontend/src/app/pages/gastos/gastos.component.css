@@ -153,9 +153,43 @@
   color: var(--color-text-muted);
 }
 
+.history-card .data-table th,
+.history-card .data-table td {
+  vertical-align: middle;
+  border-bottom: 1px solid var(--color-stardust);
+}
+
+.history-card .data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
 .actions-cell {
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.acciones-botones {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .history-search {
+    max-width: none;
+    width: 100%;
+  }
+
+  .origin-btn {
+    padding: 8px 4px;
+  }
+
+  .origin-btn strong {
+    font-size: 0.74rem;
+  }
+
+  .origin-btn span {
+    font-size: 0.62rem;
+  }
 }

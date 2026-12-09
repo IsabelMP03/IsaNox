@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
+import { ToastService } from '../../services/toast.service';
 import {
   CustomerWithOrders,
   Order,
@@ -35,6 +36,7 @@ const MESES_CORTOS = [
 })
 export class ApartadosComponent implements OnInit {
   readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
 
   readonly clientas = signal<CustomerWithOrders[]>([]);
   readonly productos = signal<Product[]>([]);
@@ -42,7 +44,6 @@ export class ApartadosComponent implements OnInit {
 
   readonly filtro = signal<ClientaFilter>('todas');
   readonly busqueda = signal('');
-  readonly feedback = signal<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Estado del acordeón de 2 niveles
   readonly expandedClientaId = signal<number | null>(null);
@@ -122,8 +123,10 @@ export class ApartadosComponent implements OnInit {
 
   readonly productosDisponiblesBuscados = computed(() => {
     const q = this.normalizarTexto(this.buscadorProducto());
-    const disponibles = this.productos().filter((p) => p.piezas_disponibles > 0);
-    if (!q) return disponibles.slice(0, 12);
+    const disponibles = [...this.productos()]
+      .filter((p) => p.piezas_disponibles > 0)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+    if (!q) return disponibles.slice(0, 16);
     return disponibles
       .filter((p) => {
         const matchVar = (p.variants || []).some((v) =>
@@ -135,7 +138,7 @@ export class ApartadosComponent implements OnInit {
           matchVar
         );
       })
-      .slice(0, 12);
+      .slice(0, 16);
   });
 
   readonly totalCarrito = computed(() =>
@@ -174,8 +177,10 @@ export class ApartadosComponent implements OnInit {
 
   readonly productosParaAgregar = computed(() => {
     const q = this.normalizarTexto(this.addItemsSearch());
-    const disponibles = this.productos().filter((p) => p.piezas_disponibles > 0);
-    if (!q) return disponibles.slice(0, 12);
+    const disponibles = [...this.productos()]
+      .filter((p) => p.piezas_disponibles > 0)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+    if (!q) return disponibles.slice(0, 16);
     return disponibles
       .filter((p) => {
         const matchVar = (p.variants || []).some((v) =>
@@ -187,7 +192,7 @@ export class ApartadosComponent implements OnInit {
           matchVar
         );
       })
-      .slice(0, 12);
+      .slice(0, 16);
   });
 
   readonly subtotalExtra = computed(() =>
@@ -217,15 +222,17 @@ export class ApartadosComponent implements OnInit {
       },
       error: () => {
         this.loading.set(false);
-        this.feedback.set({
-          type: 'error',
-          text: 'No se pudieron cargar las clientas y pedidos desde la API.',
-        });
+        this.toast.error('No se pudieron cargar las clientas y pedidos desde la API.');
       },
     });
 
     this.api.getProductos().subscribe({
-      next: (res) => this.productos.set(res.productos),
+      next: (res) => {
+        const ordenados = [...res.productos].sort((a, b) =>
+          a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+        );
+        this.productos.set(ordenados);
+      },
     });
   }
 
@@ -447,13 +454,11 @@ export class ApartadosComponent implements OnInit {
         this.pendingVariantProduct.set(null);
         this.expandedClientaId.set(created.customer_id);
         this.expandedOrderId.set(created.id);
-        this.feedback.set({
-          type: 'success',
-          text:
-            created.estado === 'Liquidado'
-              ? `Venta de contado #${created.id} registrada para ${nombre} por $${created.total_orden.toFixed(2)}.`
-              : `Apartado #${created.id} creado para ${nombre}. Saldo pendiente: $${created.saldo_pendiente.toFixed(2)}.`,
-        });
+        this.toast.success(
+          created.estado === 'Liquidado'
+            ? `Venta de contado #${created.id} registrada para ${nombre} por $${created.total_orden.toFixed(2)}.`
+            : `Apartado #${created.id} creado para ${nombre}. Saldo pendiente: $${created.saldo_pendiente.toFixed(2)}.`
+        );
         this.cargarDatos();
       },
       error: (err) => {
@@ -500,13 +505,11 @@ export class ApartadosComponent implements OnInit {
         next: (res) => {
           this.submittingAbono.set(false);
           this.abonoTarget.set(null);
-          this.feedback.set({
-            type: 'success',
-            text:
-              res.estado === 'Liquidado'
-                ? `¡Pedido #${orden.id} de ${orden.customer?.nombre} liquidado por completo!`
-                : `Abono de $${monto.toFixed(2)} registrado. Nuevo saldo: $${res.nuevo_saldo.toFixed(2)}.`,
-          });
+          this.toast.success(
+            res.estado === 'Liquidado'
+              ? `¡Pedido #${orden.id} de ${orden.customer?.nombre} liquidado por completo!`
+              : `Abono de $${monto.toFixed(2)} registrado. Nuevo saldo: $${res.nuevo_saldo.toFixed(2)}.`
+          );
           this.cargarDatos();
         },
         error: (err) => {
@@ -531,19 +534,15 @@ export class ApartadosComponent implements OnInit {
       next: () => {
         this.cancelling.set(false);
         this.cancelTarget.set(null);
-        this.feedback.set({
-          type: 'success',
-          text: `Pedido #${orden.id} cancelado. Las piezas apartadas regresaron a stock disponible.`,
-        });
+        this.toast.success(
+          `Pedido #${orden.id} cancelado. Las piezas apartadas regresaron a stock disponible.`
+        );
         this.cargarDatos();
       },
       error: (err) => {
         this.cancelling.set(false);
         this.cancelTarget.set(null);
-        this.feedback.set({
-          type: 'error',
-          text: err?.error?.detail || 'No se pudo cancelar el apartado.',
-        });
+        this.toast.error(err?.error?.detail || 'No se pudo cancelar el apartado.');
       },
     });
   }
@@ -674,10 +673,9 @@ export class ApartadosComponent implements OnInit {
           this.submittingAddItems.set(false);
           this.addItemsTarget.set(null);
           this.pendingExtraVariantProduct.set(null);
-          this.feedback.set({
-            type: 'success',
-            text: `Se agregaron $${res.monto_agregado.toFixed(2)} al pedido #${orden.id} de ${orden.customer?.nombre}. Nuevo saldo pendiente: $${res.nuevo_saldo.toFixed(2)}.`,
-          });
+          this.toast.success(
+            `Se agregaron $${res.monto_agregado.toFixed(2)} al pedido #${orden.id} de ${orden.customer?.nombre}. Nuevo saldo pendiente: $${res.nuevo_saldo.toFixed(2)}.`
+          );
           this.cargarDatos();
         },
         error: (err) => {

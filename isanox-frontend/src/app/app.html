@@ -2,32 +2,47 @@
   <router-outlet></router-outlet>
 } @else {
   <div class="app-shell">
-    <!-- Barra superior solo en móvil -->
+    <!-- Barra superior móvil (<= 768px) -->
     <header class="mobile-topbar">
-      <button type="button" class="menu-toggle" (click)="toggleMenu()" aria-label="Abrir menú">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <div class="mobile-brand">
+        <img src="Logo_reducido.png" alt="IsaNox" class="mobile-logo" />
+        <span>ISANOX POS</span>
+      </div>
+      <button
+        type="button"
+        class="menu-toggle"
+        (click)="toggleMenu()"
+        [attr.aria-expanded]="mobileMenuOpen()"
+        aria-label="Abrir menú de navegación"
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
           <line x1="3" y1="6" x2="21" y2="6"></line>
           <line x1="3" y1="12" x2="21" y2="12"></line>
           <line x1="3" y1="18" x2="21" y2="18"></line>
         </svg>
       </button>
-      <div class="mobile-brand">
-        <img src="Logo_reducido.png" alt="IsaNox" class="mobile-logo" />
-        <span>ISANOX POS</span>
-      </div>
     </header>
 
     @if (mobileMenuOpen()) {
       <div class="sidebar-overlay" (click)="closeMenu()"></div>
     }
 
-    <!-- Sidebar oficial Deep Plum -->
-    <aside class="sidebar" [class.open]="mobileMenuOpen()">
+    <!-- Sidebar oficial Deep Plum (mini 76px en escritorio, expandible al hover; drawer en móvil) -->
+    <aside
+      class="sidebar"
+      [class.expanded]="sidebarExpanded()"
+      [class.open]="mobileMenuOpen()"
+      (mouseenter)="onSidebarMouseEnter()"
+      (mouseleave)="onSidebarMouseLeave()"
+    >
       <div class="sidebar-brand">
-        <div class="logo-frame">
-          <img src="Logo_principal.png" alt="ISANOX Beauty" class="brand-logo" />
+        <div class="logo-compact-frame" title="ISANOX POS">
+          <img src="Logo_reducido.png" alt="ISANOX" class="compact-logo" />
         </div>
-        <div class="brand-caption">
+        <div class="logo-expanded-wrap">
+          <div class="logo-frame">
+            <img src="Logo_principal.png" alt="ISANOX Beauty" class="brand-logo" />
+          </div>
           <span class="brand-subtitle">Punto de Venta &amp; Finanzas</span>
         </div>
       </div>
@@ -36,8 +51,9 @@
         <a
           routerLink="/dashboard"
           routerLinkActive="active"
-          (click)="closeMenu()"
+          (click)="onNavClick()"
           class="nav-item"
+          title="Dashboard / Corte"
         >
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
@@ -45,54 +61,57 @@
             <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
             <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
           </svg>
-          <span>Dashboard / Corte</span>
+          <span class="nav-label">Dashboard / Corte</span>
         </a>
 
         <a
           routerLink="/apartados"
           routerLinkActive="active"
-          (click)="closeMenu()"
+          (click)="onNavClick()"
           class="nav-item"
+          title="POS y Apartados"
         >
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
             <line x1="3" y1="6" x2="21" y2="6"></line>
             <path d="M16 10a4 4 0 0 1-8 0"></path>
           </svg>
-          <span>POS y Apartados</span>
+          <span class="nav-label">POS y Apartados</span>
         </a>
 
         <a
           routerLink="/inventario"
           routerLinkActive="active"
-          (click)="closeMenu()"
+          (click)="onNavClick()"
           class="nav-item"
+          title="Inventario"
         >
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
             <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
             <line x1="12" y1="22.08" x2="12" y2="12"></line>
           </svg>
-          <span>Inventario</span>
+          <span class="nav-label">Inventario</span>
         </a>
 
         <a
           routerLink="/gastos"
           routerLinkActive="active"
-          (click)="closeMenu()"
+          (click)="onNavClick()"
           class="nav-item"
+          title="Gastos y Materia Prima"
         >
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="1" x2="12" y2="23"></line>
             <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
           </svg>
-          <span>Gastos y Materia Prima</span>
+          <span class="nav-label">Gastos y Materia Prima</span>
         </a>
       </nav>
 
       <div class="sidebar-footer">
         @if (auth.currentUser(); as user) {
-          <div class="user-card">
+          <div class="user-card" [title]="user.nombre + ' (@' + user.username + ')'">
             <div class="user-avatar">{{ user.nombre.slice(0, 1).toUpperCase() }}</div>
             <div class="user-meta">
               <strong class="user-name">{{ user.nombre }}</strong>
@@ -101,13 +120,13 @@
           </div>
         }
 
-        <button type="button" class="logout-btn" (click)="cerrarSesion()">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="logout-btn" (click)="cerrarSesion()" title="Cerrar sesión">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
             <polyline points="16 17 21 12 16 7"></polyline>
             <line x1="21" y1="12" x2="9" y2="12"></line>
           </svg>
-          <span>Cerrar sesión</span>
+          <span class="logout-label">Cerrar sesión</span>
         </button>
 
         <p class="footer-note">Cosméticos en línea · v3.0</p>
@@ -122,3 +141,6 @@
     </main>
   </div>
 }
+
+<!-- Mensajes emergentes globales flotantes -->
+<app-toast-container />

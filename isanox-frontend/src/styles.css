@@ -47,6 +47,7 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
+  overflow-x: hidden;
   font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
   background-color: var(--color-moonlight-silver);
   color: var(--color-text-primary);
@@ -289,17 +290,31 @@ h1, h2, h3, h4, p {
 }
 
 /* ==========================================================
-   TABLAS
+   TABLAS CON ENCABEZADOS FIJOS (STICKY HEADERS)
    ========================================================== */
 .table-wrapper {
   width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--radius-md);
+}
+
+.table-wrapper.sticky-table {
+  overflow-y: auto;
+  max-height: 65vh;
+  border: 1px solid var(--color-stardust);
+}
+
+.table-wrapper.sticky-table-sm {
+  overflow-y: auto;
+  max-height: 250px;
+  border: 1px solid var(--color-stardust);
 }
 
 .data-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.88rem;
 }
 
@@ -314,6 +329,15 @@ h1, h2, h3, h4, p {
   letter-spacing: 0.04em;
   border-bottom: 1px solid var(--color-stardust);
   white-space: nowrap;
+}
+
+.table-wrapper.sticky-table .data-table thead th,
+.table-wrapper.sticky-table-sm .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--color-moonlight-silver);
+  box-shadow: inset 0 -1px 0 var(--color-stardust);
 }
 
 .data-table tbody td {
@@ -536,4 +560,91 @@ h1, h2, h3, h4, p {
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* ==========================================================
+   RESPONSIVIDAD MÓVIL GLOBAL (360px - 768px)
+   ========================================================== */
+@media (max-width: 768px) {
+  .page-header {
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .page-title {
+    font-size: 1.38rem;
+  }
+
+  .page-subtitle {
+    font-size: 0.84rem;
+  }
+
+  .card {
+    padding: 15px 16px;
+    border-radius: 14px;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .kpi-card {
+    padding: 14px;
+  }
+
+  .kpi-value {
+    font-size: 1.32rem;
+  }
+
+  .btn {
+    min-height: 40px;
+  }
+
+  .btn-sm {
+    min-height: 38px;
+    padding: 7px 12px;
+  }
+
+  .filter-pill {
+    min-height: 38px;
+    padding: 7px 12px;
+    font-size: 0.8rem;
+  }
+
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-card,
+  .modal-card.modal-lg {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 92vh;
+  }
+
+  .modal-header {
+    padding: 14px 16px;
+  }
+
+  .modal-body {
+    padding: 16px;
+  }
+
+  .modal-footer {
+    padding: 12px 16px;
+    flex-wrap: wrap;
+  }
+
+  .modal-footer .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 460px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }

@@ -125,25 +125,30 @@
 }
 
 .password-field .form-control {
-  padding-right: 74px;
+  padding-right: 46px;
 }
 
 .toggle-pass-btn {
   position: absolute;
-  right: 8px;
-  background: var(--color-moonlight-silver);
-  border: 1px solid var(--color-stardust);
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  border: none;
   color: var(--color-mystic-purple);
-  font-family: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .toggle-pass-btn:hover {
-  background: var(--color-stardust);
+  color: var(--color-cosmic-violet);
+  background: var(--color-moonlight-silver);
 }
 
 .login-submit {
@@ -158,4 +163,19 @@
   font-size: 0.76rem;
   color: var(--color-soft-lavender);
   opacity: 0.85;
+}
+
+@media (max-width: 480px) {
+  .login-screen {
+    padding: 20px 14px;
+  }
+
+  .login-logo-frame {
+    width: 120px;
+    height: 120px;
+  }
+
+  .login-card {
+    padding: 22px 18px 24px;
+  }
 }

@@ -10,13 +10,6 @@
   </button>
 </div>
 
-@if (feedback(); as msg) {
-  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
-    <span>{{ msg.text }}</span>
-    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
-  </div>
-}
-
 <!-- Tarjetas resumen arriba -->
 @if (resumen(); as r) {
   <section class="kpi-grid">
@@ -99,7 +92,7 @@
   } @else if (productosFiltrados().length === 0) {
     <div class="empty-state">No se encontraron productos con el criterio actual.</div>
   } @else {
-    <div class="table-wrapper">
+    <div class="table-wrapper sticky-table">
       <table class="data-table">
         <thead>
           <tr>

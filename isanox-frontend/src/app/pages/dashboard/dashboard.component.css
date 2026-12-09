@@ -545,3 +545,45 @@
   flex-direction: column;
   gap: 4px;
 }
+
+@media (max-width: 768px) {
+  .top-hero-grid,
+  .charts-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .alcancia-card {
+    padding: 16px 18px;
+  }
+
+  .alcancia-amount {
+    font-size: 1.75rem;
+  }
+
+  .controls-bottom {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .stage-switch {
+    max-width: none;
+    width: 100%;
+  }
+
+  .donut-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .history-metrics {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .hm-col {
+    align-items: flex-start;
+    min-width: 68px;
+  }
+}

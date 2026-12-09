@@ -16,13 +16,6 @@
   </div>
 </div>
 
-@if (feedback(); as msg) {
-  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
-    <span>{{ msg.text }}</span>
-    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
-  </div>
-}
-
 <!-- =======================================================
      4 KPIS PRINCIPALES ARRIBA (VENTAS COBRADAS RESALTADO)
      ======================================================= -->

@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
+import { ToastService } from '../../services/toast.service';
 import {
   EXPENSE_CATEGORIES,
   Expense,
@@ -20,6 +21,7 @@ type OrigenDinero = 'personal' | 'negocio' | 'mixto';
 })
 export class GastosComponent implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
 
   readonly categorias = EXPENSE_CATEGORIES;
   readonly gastos = signal<Expense[]>([]);
@@ -41,7 +43,6 @@ export class GastosComponent implements OnInit {
 
   readonly filtroCategoria = signal<'Todas' | ExpenseCategory>('Todas');
   readonly busqueda = signal('');
-  readonly feedback = signal<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Formulario unificado de nuevo movimiento
   readonly concepto = signal('');
@@ -112,10 +113,7 @@ export class GastosComponent implements OnInit {
       },
       error: () => {
         this.loading.set(false);
-        this.feedback.set({
-          type: 'error',
-          text: 'No se pudo cargar el historial de gastos desde la API.',
-        });
+        this.toast.error('No se pudo cargar el historial de gastos desde la API.');
       },
     });
   }
@@ -130,10 +128,9 @@ export class GastosComponent implements OnInit {
   }
 
   registrarGasto(): void {
-    this.feedback.set(null);
     const concepto = this.concepto().trim();
     if (!concepto) {
-      this.feedback.set({ type: 'error', text: 'Ingresa el concepto del movimiento.' });
+      this.toast.error('Ingresa el concepto del movimiento.');
       return;
     }
 
@@ -147,7 +144,7 @@ export class GastosComponent implements OnInit {
     } else {
       const monto = Number(this.costoUnico());
       if (!monto || monto <= 0) {
-        this.feedback.set({ type: 'error', text: 'El monto total debe ser mayor a $0.' });
+        this.toast.error('El monto total debe ser mayor a $0.');
         return;
       }
       if (origen === 'personal') {
@@ -159,10 +156,7 @@ export class GastosComponent implements OnInit {
 
     const total = Number((montoVentas + montoPersonal).toFixed(2));
     if (total <= 0) {
-      this.feedback.set({
-        type: 'error',
-        text: 'Ingresa al menos un monto mayor a $0 en el desglose.',
-      });
+      this.toast.error('Ingresa al menos un monto mayor a $0 en el desglose.');
       return;
     }
 
@@ -187,18 +181,14 @@ export class GastosComponent implements OnInit {
           this.mixtoNegocio.set(null);
           this.mixtoPersonal.set(null);
           this.fecha.set(this.todayStr());
-          this.feedback.set({
-            type: 'success',
-            text: `Movimiento "${created.concepto}" por $${created.costo_total.toFixed(2)} registrado.`,
-          });
+          this.toast.success(
+            `Movimiento "${created.concepto}" por $${created.costo_total.toFixed(2)} registrado.`
+          );
           this.cargarGastos();
         },
         error: (err) => {
           this.saving.set(false);
-          this.feedback.set({
-            type: 'error',
-            text: err?.error?.detail || 'No se pudo registrar el movimiento.',
-          });
+          this.toast.error(err?.error?.detail || 'No se pudo registrar el movimiento.');
         },
       });
   }
@@ -287,10 +277,9 @@ export class GastosComponent implements OnInit {
         next: (updated) => {
           this.savingEdit.set(false);
           this.editTarget.set(null);
-          this.feedback.set({
-            type: 'success',
-            text: `Movimiento "${updated.concepto}" actualizado a $${updated.costo_total.toFixed(2)}.`,
-          });
+          this.toast.success(
+            `Movimiento "${updated.concepto}" actualizado a $${updated.costo_total.toFixed(2)}.`
+          );
           this.cargarGastos();
         },
         error: (err) => {
@@ -314,19 +303,13 @@ export class GastosComponent implements OnInit {
       next: () => {
         this.deleting.set(false);
         this.deleteTarget.set(null);
-        this.feedback.set({
-          type: 'success',
-          text: `Movimiento "${target.concepto}" eliminado del historial.`,
-        });
+        this.toast.success(`Movimiento "${target.concepto}" eliminado del historial.`);
         this.cargarGastos();
       },
       error: (err) => {
         this.deleting.set(false);
         this.deleteTarget.set(null);
-        this.feedback.set({
-          type: 'error',
-          text: err?.error?.detail || 'No se pudo eliminar el movimiento.',
-        });
+        this.toast.error(err?.error?.detail || 'No se pudo eliminar el movimiento.');
       },
     });
   }

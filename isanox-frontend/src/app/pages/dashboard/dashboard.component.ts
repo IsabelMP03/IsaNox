@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
+import { ToastService } from '../../services/toast.service';
 import {
   AlcanciaSurtido,
   WeeklyCut,
@@ -49,6 +50,7 @@ const MESES_CORTOS = [
 })
 export class DashboardComponent implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
 
   readonly inicioSemana = signal(this.getStartOfCurrentWeek());
   readonly finSemana = signal(this.getEndOfCurrentWeek());
@@ -91,8 +93,6 @@ export class DashboardComponent implements OnInit {
       excede: aportacionPersonal > 0,
     };
   });
-
-  readonly feedback = signal<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // ==========================================================
   // GRÁFICA 1: DONA DE DISTRIBUCIÓN DE GANANCIA DISPONIBLE
@@ -334,10 +334,7 @@ export class DashboardComponent implements OnInit {
             split.aportacionPersonal > 0
               ? `Se descontaron $${split.desdeAlcancia.toFixed(2)} de la alcancía y $${split.aportacionPersonal.toFixed(2)} se registraron como Aportación Personal (Recuperable) en Gastos.`
               : `Se descontaron $${gasto.costo_total.toFixed(2)} de tu alcancía de surtido.`;
-          this.feedback.set({
-            type: 'success',
-            text: `Compra "${gasto.concepto}" registrada. ${detalleMsg}`,
-          });
+          this.toast.success(`Compra "${gasto.concepto}" registrada. ${detalleMsg}`);
           this.cargarAlcancia();
         },
         error: (err) => {
@@ -378,15 +375,11 @@ export class DashboardComponent implements OnInit {
   calcular(): void {
     if (!this.inicioSemana() || !this.finSemana()) return;
     if (this.inicioSemana() > this.finSemana()) {
-      this.feedback.set({
-        type: 'error',
-        text: 'La fecha de inicio no puede ser mayor que la fecha de fin.',
-      });
+      this.toast.error('La fecha de inicio no puede ser mayor que la fecha de fin.');
       return;
     }
 
     this.loadingCalc.set(true);
-    this.feedback.set(null);
     this.api
       .calcularCorteSemanal(
         this.inicioSemana(),
@@ -401,12 +394,10 @@ export class DashboardComponent implements OnInit {
         },
         error: (err) => {
           this.loadingCalc.set(false);
-          this.feedback.set({
-            type: 'error',
-            text:
-              err?.error?.detail ||
-              `No se pudo conectar con el servidor IsaNox (${this.api.baseUrl}).`,
-          });
+          this.toast.error(
+            err?.error?.detail ||
+              `No se pudo conectar con el servidor IsaNox (${this.api.baseUrl}).`
+          );
         },
       });
   }
@@ -427,7 +418,6 @@ export class DashboardComponent implements OnInit {
   guardarCorte(): void {
     if (this.savingCut()) return;
     this.savingCut.set(true);
-    this.feedback.set(null);
 
     this.api
       .guardarCorteSemanal({
@@ -439,19 +429,15 @@ export class DashboardComponent implements OnInit {
       .subscribe({
         next: () => {
           this.savingCut.set(false);
-          this.feedback.set({
-            type: 'success',
-            text: `Corte semanal (${this.inicioSemana()} al ${this.finSemana()}) guardado y sumado a tu alcancía.`,
-          });
+          this.toast.success(
+            `Corte semanal (${this.inicioSemana()} al ${this.finSemana()}) guardado y sumado a tu alcancía.`
+          );
           this.cargarHistorial();
           this.cargarAlcancia();
         },
         error: (err) => {
           this.savingCut.set(false);
-          this.feedback.set({
-            type: 'error',
-            text: err?.error?.detail || 'No se pudo guardar el corte semanal.',
-          });
+          this.toast.error(err?.error?.detail || 'No se pudo guardar el corte semanal.');
         },
       });
   }

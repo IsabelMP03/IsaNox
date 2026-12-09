@@ -7,13 +7,6 @@
   </div>
 </div>
 
-@if (feedback(); as msg) {
-  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
-    <span>{{ msg.text }}</span>
-    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
-  </div>
-}
-
 <!-- 4 TARJETAS KPI OFICIALES ISANOX -->
 <section class="kpi-grid">
   <article class="kpi-card">
@@ -265,7 +258,7 @@
     } @else if (gastosFiltrados().length === 0) {
       <div class="empty-state">No hay movimientos registrados con ese filtro.</div>
     } @else {
-      <div class="table-wrapper">
+      <div class="table-wrapper sticky-table">
         <table class="data-table">
           <thead>
             <tr>
@@ -317,20 +310,22 @@
                   <strong>{{ gasto.costo_total | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
                 </td>
                 <td class="text-right actions-cell">
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-sm"
-                    (click)="abrirModalEditar(gasto)"
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-danger btn-sm"
-                    (click)="pedirEliminacion(gasto)"
-                  >
-                    Eliminar
-                  </button>
+                  <div class="acciones-botones">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      (click)="abrirModalEditar(gasto)"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-danger btn-sm"
+                      (click)="pedirEliminacion(gasto)"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
                 </td>
               </tr>
             }

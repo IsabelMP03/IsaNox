@@ -10,13 +10,6 @@
   </button>
 </div>
 
-@if (feedback(); as msg) {
-  <div class="alert" [class.alert-success]="msg.type === 'success'" [class.alert-error]="msg.type === 'error'">
-    <span>{{ msg.text }}</span>
-    <button type="button" class="btn btn-ghost btn-sm" (click)="feedback.set(null)">Cerrar</button>
-  </div>
-}
-
 <!-- Resumen superior -->
 <section class="kpi-grid">
   <article class="kpi-card highlight">
@@ -489,7 +482,7 @@
           @if (carrito().length === 0) {
             <div class="cart-empty">Haz clic en un producto arriba para añadirlo al pedido.</div>
           } @else {
-            <div class="table-wrapper">
+            <div class="table-wrapper sticky-table-sm">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -858,7 +851,7 @@
           @if (addItemsCart().length === 0) {
             <div class="cart-empty">Selecciona uno o más productos arriba para sumarlos a este apartado.</div>
           } @else {
-            <div class="table-wrapper">
+            <div class="table-wrapper sticky-table-sm">
               <table class="data-table">
                 <thead>
                   <tr>
