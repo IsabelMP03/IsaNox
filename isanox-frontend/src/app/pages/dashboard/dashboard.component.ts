@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { ToastService } from '../../services/toast.service';
+import { CustomDatePickerComponent } from '../../components/custom-date-picker/custom-date-picker.component';
 import {
   AlcanciaSurtido,
   WeeklyCut,
@@ -44,7 +45,7 @@ const MESES_CORTOS = [
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, CustomDatePickerComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css',
 })

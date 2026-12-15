@@ -9,10 +9,14 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const token = auth.getToken();
 
   const isApiRequest = req.url.startsWith(environment.apiUrl);
-  const isLoginRequest = req.url.endsWith('/auth/login');
+  const isPublicAuthRequest =
+    req.url.endsWith('/auth/login') ||
+    req.url.endsWith('/api/auth/cliente/login') ||
+    req.url.endsWith('/api/auth/cliente/register') ||
+    req.url.endsWith('/api/catalogo');
 
   const requestToSend =
-    token && isApiRequest && !isLoginRequest
+    token && isApiRequest && !isPublicAuthRequest
       ? req.clone({
           setHeaders: {
             Authorization: `Bearer ${token}`,
@@ -25,9 +29,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       if (
         error instanceof HttpErrorResponse &&
         error.status === 401 &&
-        !isLoginRequest
+        !isPublicAuthRequest
       ) {
-        auth.logout(true);
+        auth.logout('/login');
       }
       return throwError(() => error);
     })

@@ -1,6 +1,138 @@
-@if (!auth.isAuthenticated()) {
+@if (isStoreRoute()) {
+  <!-- =======================================================
+       LAYOUT TIENDA PÚBLICA & CLIENTAS (/tienda, /mis-apartados)
+       ======================================================= -->
+  <div class="store-shell">
+    <header class="store-navbar">
+      <div class="store-nav-inner">
+        <a routerLink="/tienda" class="store-brand">
+          <img src="Logo_reducido.png" alt="ISANOX Beauty" class="store-brand-logo" />
+          <div class="store-brand-text">
+            <strong>ISANOX</strong>
+            <span>BEAUTY</span>
+          </div>
+        </a>
+
+        <div class="store-nav-search">
+          <svg class="search-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            type="text"
+            placeholder="Buscar cosméticos, accesorios o tonos..."
+            [ngModel]="catalogo.searchTerm()"
+            (ngModelChange)="onStoreSearch($event)"
+          />
+          @if (catalogo.searchTerm()) {
+            <button
+              type="button"
+              class="search-clear-btn"
+              (click)="onStoreSearch('')"
+              aria-label="Limpiar búsqueda"
+            >
+              ×
+            </button>
+          }
+        </div>
+
+        <!-- 3 botones uniformes: Mis Apartados, Carrito (dinámico), Perfil/Cuenta -->
+        <div class="store-nav-actions">
+          <button
+            type="button"
+            class="store-pill-btn"
+            [class.active-link]="currentUrl().startsWith('/mis-apartados')"
+            (click)="irAMisApartados()"
+            title="Mis Apartados"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path>
+              <rect x="9" y="3" width="6" height="4" rx="1"></rect>
+              <path d="M9 14l2 2 4-4"></path>
+            </svg>
+            <span class="pill-btn-txt">Mis Apartados</span>
+          </button>
+
+          <button
+            type="button"
+            class="store-pill-btn"
+            [class.cart-highlighted]="carrito.totalPiezas() > 0"
+            [class.cart-bounce]="carrito.cartPulse()"
+            (click)="carrito.toggleDrawer()"
+            aria-label="Abrir carrito de apartados"
+            title="Carrito de apartados"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <path d="M16 10a4 4 0 0 1-8 0"></path>
+            </svg>
+            <span class="pill-btn-txt">Carrito</span>
+            @if (carrito.totalPiezas() > 0) {
+              <span class="cart-badge">{{ carrito.totalPiezas() }}</span>
+            }
+          </button>
+
+          <button
+            type="button"
+            class="store-pill-btn"
+            [class.active-link]="perfilDrawerOpen()"
+            (click)="abrirCuentaOPerfil()"
+            [title]="auth.isCliente() ? 'Abrir mi perfil' : (auth.isAdmin() ? 'Ir al Panel POS' : 'Iniciar sesión o crear cuenta')"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            <span class="pill-btn-txt">
+              @if (auth.isAdmin()) {
+                Panel POS
+              } @else if (auth.isCliente()) {
+                {{ auth.currentUser()?.nombre?.split(' ')?.[0] || 'Perfil' }}
+              } @else {
+                Cuenta
+              }
+            </span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="store-main">
+      <router-outlet></router-outlet>
+    </main>
+
+    <!-- Botón flotante de carrito en móvil -->
+    @if (carrito.totalPiezas() > 0) {
+      <button
+        type="button"
+        class="floating-cart-fab"
+        [class.cart-bounce]="carrito.cartPulse()"
+        (click)="carrito.abrirDrawer()"
+        aria-label="Ver carrito"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <path d="M16 10a4 4 0 0 1-8 0"></path>
+        </svg>
+        <span>Ver apartado ({{ carrito.totalPiezas() }})</span>
+      </button>
+    }
+
+    <app-carrito-drawer />
+    <app-perfil-cliente-drawer
+      [abierto]="perfilDrawerOpen()"
+      (cerrar)="perfilDrawerOpen.set(false)"
+    />
+  </div>
+} @else if (!isAdminLayout()) {
+  <!-- /login a pantalla completa -->
   <router-outlet></router-outlet>
 } @else {
+  <!-- =======================================================
+       LAYOUT ADMINISTRADOR POS (/dashboard, /apartados, /inventario, /gastos)
+       ======================================================= -->
   <div class="app-shell">
     <!-- Barra superior móvil (<= 768px) -->
     <header class="mobile-topbar">
@@ -27,7 +159,7 @@
       <div class="sidebar-overlay" (click)="closeMenu()"></div>
     }
 
-    <!-- Sidebar oficial Deep Plum (mini 76px en escritorio, expandible al hover; drawer en móvil) -->
+    <!-- Sidebar oficial Deep Plum -->
     <aside
       class="sidebar"
       [class.expanded]="sidebarExpanded()"
@@ -68,8 +200,8 @@
           routerLink="/apartados"
           routerLinkActive="active"
           (click)="onNavClick()"
-          class="nav-item"
-          title="POS y Apartados"
+          class="nav-item nav-item-rel"
+          [title]="apartadosService.pendientesCount() > 0 ? 'POS y Apartados (' + apartadosService.pendientesCount() + ' pendientes web)' : 'POS y Apartados'"
         >
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
@@ -77,6 +209,9 @@
             <path d="M16 10a4 4 0 0 1-8 0"></path>
           </svg>
           <span class="nav-label">POS y Apartados</span>
+          @if (apartadosService.pendientesCount() > 0) {
+            <span class="nav-pending-badge">{{ apartadosService.pendientesCount() }}</span>
+          }
         </a>
 
         <a
@@ -111,7 +246,7 @@
 
       <div class="sidebar-footer">
         @if (auth.currentUser(); as user) {
-          <div class="user-card" [title]="user.nombre + ' (@' + user.username + ')'">
+          <div class="user-card" [title]="user.nombre + ' (@' + (user.username || user.telefono) + ')'">
             <div class="user-avatar">{{ user.nombre.slice(0, 1).toUpperCase() }}</div>
             <div class="user-meta">
               <strong class="user-name">{{ user.nombre }}</strong>
@@ -129,11 +264,10 @@
           <span class="logout-label">Cerrar sesión</span>
         </button>
 
-        <p class="footer-note">Cosméticos en línea · v3.0</p>
+        <p class="footer-note">Cosméticos en línea · v4.0</p>
       </div>
     </aside>
 
-    <!-- Contenido principal sobre Moonlight Silver -->
     <main class="main-content">
       <div class="content-container">
         <router-outlet></router-outlet>

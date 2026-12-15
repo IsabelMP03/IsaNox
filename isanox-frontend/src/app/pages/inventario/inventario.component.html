@@ -77,7 +77,7 @@
       <input
         type="text"
         class="form-control"
-        placeholder="Buscar cosmético, presentación o color..."
+        placeholder="Buscar cosmético, categoría, subcategoría o color..."
         [ngModel]="busqueda()"
         (ngModelChange)="busqueda.set($event)"
       />
@@ -140,7 +140,15 @@
 
                   <div class="prod-info">
                     <div class="prod-name">{{ prod.nombre }}</div>
-                    <div class="prod-pres">{{ prod.presentacion || 'Sin presentación' }}</div>
+                    <div class="prod-meta-tags">
+                      <span class="cat-mini-tag">{{ prod.categoria || 'General' }}</span>
+                      @if (prod.subcategoria) {
+                        <span class="subcat-mini-tag">{{ prod.subcategoria }}</span>
+                      }
+                      <span class="prod-pres">
+                        · {{ prod.presentacion_compra || prod.presentacion || 'Sin empaque' }}
+                      </span>
+                    </div>
 
                     @if (prod.variants && prod.variants.length > 0) {
                       <div class="variant-badges">
@@ -150,6 +158,9 @@
                             [class.v-out]="v.piezas_disponibles === 0"
                             [class.v-low]="v.piezas_disponibles > 0 && v.piezas_disponibles <= 2"
                           >
+                            @if (getVariantColorDot(v); as dotColor) {
+                              <span class="variant-dot" [style.background]="dotColor"></span>
+                            }
                             {{ v.nombre_variante }}: <strong>{{ v.piezas_disponibles }}</strong>
                           </span>
                         }
@@ -266,15 +277,21 @@
 
             <div class="form-grid-2">
               <div class="form-group">
-                <label class="form-label" for="prodPres">Presentación</label>
+                <label class="form-label" for="prodPres">Empaque / Presentación de compra (interno)</label>
                 <input
                   id="prodPres"
                   type="text"
+                  list="presentacionesCompraList"
                   class="form-control"
-                  placeholder="Paquete completo / Docena"
-                  [ngModel]="formPresentacion()"
-                  (ngModelChange)="formPresentacion.set($event)"
+                  placeholder="Por pieza / Media caja / Caja completa"
+                  [ngModel]="formPresentacionCompra()"
+                  (ngModelChange)="formPresentacionCompra.set($event)"
                 />
+                <datalist id="presentacionesCompraList">
+                  @for (opt of presentacionesOpciones; track opt) {
+                    <option [value]="opt"></option>
+                  }
+                </datalist>
               </div>
 
               <div class="form-group">
@@ -290,6 +307,109 @@
                 />
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Categoría y Subcategoría comerciales (dinámicas y dependientes) con CustomSelect + botón + Nueva -->
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">Categoría (Tienda)</label>
+            @if (!addingNewCategoria()) {
+              <div class="select-with-add">
+                <app-custom-select
+                  [options]="categoriaSelectOptions()"
+                  [value]="formCategoria()"
+                  placeholder="Selecciona o crea con + Nueva"
+                  emptyText="Sin categorías aún. Crea una con + Nueva"
+                  theme="light"
+                  ariaLabel="Categoría de tienda"
+                  (valueChange)="onCategoriaChange($event)"
+                />
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm add-inline-btn"
+                  (click)="addingNewCategoria.set(true)"
+                >
+                  + Nueva
+                </button>
+              </div>
+            } @else {
+              <div class="select-with-add">
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="Ej. Adornos para el cabello..."
+                  [ngModel]="nuevaCategoriaInput()"
+                  (ngModelChange)="nuevaCategoriaInput.set($event)"
+                  (keydown.enter)="confirmarNuevaCategoria(); $event.preventDefault()"
+                />
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm add-inline-btn"
+                  (click)="confirmarNuevaCategoria()"
+                >
+                  Crear
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  (click)="addingNewCategoria.set(false)"
+                >
+                  ✕
+                </button>
+              </div>
+            }
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Subcategoría (opcional)</label>
+            @if (!addingNewSubcategoria()) {
+              <div class="select-with-add">
+                <app-custom-select
+                  [options]="subcategoriaSelectOptions()"
+                  [value]="formSubcategoria()"
+                  [disabled]="!formCategoria().trim()"
+                  placeholder="Sin subcategoría"
+                  emptyText="Sin subcategorías para esta categoría"
+                  theme="light"
+                  ariaLabel="Subcategoría de tienda"
+                  (valueChange)="formSubcategoria.set($event)"
+                />
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm add-inline-btn"
+                  [disabled]="!formCategoria().trim()"
+                  (click)="addingNewSubcategoria.set(true)"
+                >
+                  + Nueva
+                </button>
+              </div>
+            } @else {
+              <div class="select-with-add">
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="Ej. Pinzas, Diademas, Gloss..."
+                  [ngModel]="nuevaSubcategoriaInput()"
+                  (ngModelChange)="nuevaSubcategoriaInput.set($event)"
+                  (keydown.enter)="confirmarNuevaSubcategoria(); $event.preventDefault()"
+                />
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm add-inline-btn"
+                  (click)="confirmarNuevaSubcategoria()"
+                >
+                  Crear
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  (click)="addingNewSubcategoria.set(false)"
+                >
+                  ✕
+                </button>
+              </div>
+            }
           </div>
         </div>
 
@@ -356,37 +476,81 @@
           } @else {
             <div class="variants-list">
               @for (v of variantDrafts(); track v.tempKey) {
-                <div class="variant-row">
-                  <input
-                    type="text"
-                    class="form-control"
-                    placeholder="Ej. Rosa, Negro, Tono 01..."
-                    [ngModel]="v.nombre_variante"
-                    (ngModelChange)="actualizarNombreVariante(v.tempKey, $event)"
-                  />
-                  <div class="variant-qty-wrap">
-                    <span class="variant-qty-label">Disp.</span>
+                <div class="variant-card-row">
+                  <div class="variant-row">
+                    <label class="color-picker-wrap" [title]="v.color_hex ? 'Color: ' + v.color_hex : 'Elegir color visual'">
+                      <input
+                        type="color"
+                        class="native-color-input"
+                        [ngModel]="v.color_hex || '#A865E8'"
+                        (ngModelChange)="actualizarColorVariante(v.tempKey, $event)"
+                      />
+                      <span
+                        class="color-picker-preview"
+                        [class.no-color]="!v.color_hex"
+                        [style.background]="v.color_hex || 'transparent'"
+                      ></span>
+                    </label>
+
                     <input
-                      type="number"
-                      min="0"
-                      class="form-control variant-qty-input"
-                      [ngModel]="v.piezas_disponibles"
-                      (ngModelChange)="actualizarStockVariante(v.tempKey, $event)"
+                      type="text"
+                      class="form-control"
+                      placeholder="Ej. Rosa Pastel, Negro, Tono 01..."
+                      [ngModel]="v.nombre_variante"
+                      (ngModelChange)="actualizarNombreVariante(v.tempKey, $event)"
                     />
+
+                    <div class="variant-qty-wrap">
+                      <span class="variant-qty-label">Disp.</span>
+                      <input
+                        type="number"
+                        min="0"
+                        class="form-control variant-qty-input"
+                        [ngModel]="v.piezas_disponibles"
+                        (ngModelChange)="actualizarStockVariante(v.tempKey, $event)"
+                      />
+                    </div>
+
+                    @if (v.piezas_apartadas || v.piezas_vendidas) {
+                      <span class="variant-meta-pill" title="Apartadas / Vendidas">
+                        {{ v.piezas_apartadas || 0 }} ap · {{ v.piezas_vendidas || 0 }} vnd
+                      </span>
+                    }
+
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      title="Eliminar color/modelo"
+                      (click)="quitarFilaVariante(v)"
+                    >
+                      ✕
+                    </button>
                   </div>
-                  @if (v.piezas_apartadas || v.piezas_vendidas) {
-                    <span class="variant-meta-pill" title="Apartadas / Vendidas">
-                      {{ v.piezas_apartadas || 0 }} ap · {{ v.piezas_vendidas || 0 }} vnd
-                    </span>
-                  }
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-sm"
-                    title="Eliminar color/modelo"
-                    (click)="quitarFilaVariante(v)"
-                  >
-                    ✕
-                  </button>
+
+                  <!-- Mini-paleta rápida de 12 colores frecuentes -->
+                  <div class="quick-palette-row">
+                    <span class="quick-palette-label">Color rápido:</span>
+                    @for (c of paletaRapida; track c.hex) {
+                      <button
+                        type="button"
+                        class="palette-dot"
+                        [class.selected]="v.color_hex?.toUpperCase() === c.hex.toUpperCase()"
+                        [style.background]="c.hex"
+                        [title]="c.nombre + ' (' + c.hex + ')'"
+                        (click)="actualizarColorVariante(v.tempKey, c.hex)"
+                      ></button>
+                    }
+                    @if (v.color_hex) {
+                      <button
+                        type="button"
+                        class="palette-clear-btn"
+                        title="Usar texto/número sin color"
+                        (click)="limpiarColorVariante(v.tempKey)"
+                      >
+                        Sin color
+                      </button>
+                    }
+                  </div>
                 </div>
               }
             </div>

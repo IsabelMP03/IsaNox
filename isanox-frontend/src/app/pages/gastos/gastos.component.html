@@ -76,18 +76,14 @@
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="expCategoria">Categoría *</label>
-        <select
-          id="expCategoria"
-          name="categoria"
-          class="form-select"
-          [ngModel]="categoria()"
-          (ngModelChange)="onCategoriaChange($event)"
-        >
-          @for (cat of categorias; track cat) {
-            <option [value]="cat">{{ cat }}</option>
-          }
-        </select>
+        <label class="form-label">Categoría *</label>
+        <app-custom-select
+          [options]="categoriaOptions"
+          [value]="categoria()"
+          theme="light"
+          ariaLabel="Categoría del movimiento"
+          (valueChange)="onCategoriaSelect($event)"
+        />
       </div>
 
       <!-- Selector claro de Origen del Dinero -->
@@ -182,14 +178,14 @@
 
       <div class="form-grid-2">
         <div class="form-group">
-          <label class="form-label" for="expFecha">Fecha</label>
-          <input
-            id="expFecha"
-            name="fecha"
-            type="date"
-            class="form-control"
-            [ngModel]="fecha()"
-            (ngModelChange)="fecha.set($event)"
+          <label class="form-label">Fecha</label>
+          <app-custom-date-picker
+            [value]="fecha()"
+            [disablePast]="false"
+            [openUp]="true"
+            theme="light"
+            placeholder="Elegir fecha"
+            (valueChange)="fecha.set($event)"
           />
         </div>
 
@@ -363,27 +359,25 @@
 
         <div class="form-grid-2">
           <div class="form-group">
-            <label class="form-label" for="editCat">Categoría</label>
-            <select
-              id="editCat"
-              class="form-select"
-              [ngModel]="editCategoria()"
-              (ngModelChange)="editCategoria.set($event)"
-            >
-              @for (cat of categorias; track cat) {
-                <option [value]="cat">{{ cat }}</option>
-              }
-            </select>
+            <label class="form-label">Categoría</label>
+            <app-custom-select
+              [options]="categoriaOptions"
+              [value]="editCategoria()"
+              theme="light"
+              ariaLabel="Categoría del gasto"
+              (valueChange)="onEditCategoriaSelect($event)"
+            />
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="editFecha">Fecha</label>
-            <input
-              id="editFecha"
-              type="date"
-              class="form-control"
-              [ngModel]="editFecha()"
-              (ngModelChange)="editFecha.set($event)"
+            <label class="form-label">Fecha</label>
+            <app-custom-date-picker
+              [value]="editFecha()"
+              [disablePast]="false"
+              [alignRight]="true"
+              theme="light"
+              placeholder="Elegir fecha"
+              (valueChange)="editFecha.set($event)"
             />
           </div>
         </div>

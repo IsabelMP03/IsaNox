@@ -1,0 +1,173 @@
+<div class="tienda-page">
+  <!-- Barra limpia de Categorías y Subcategorías (sin banner repetido ni doble buscador) -->
+  <section class="catalog-filters-bar">
+    <div class="category-strip" role="tablist" aria-label="Categorías">
+      @for (cat of categorias(); track cat) {
+        <button
+          type="button"
+          class="cat-pill"
+          [class.active]="categoriaActiva() === cat"
+          (click)="seleccionarCategoria(cat)"
+        >
+          {{ cat }}
+        </button>
+      }
+    </div>
+
+    @if (subcategorias().length > 0) {
+      <div class="subcategory-strip" role="tablist" aria-label="Subcategorías">
+        @for (sub of subcategorias(); track sub) {
+          <button
+            type="button"
+            class="subcat-pill"
+            [class.active]="subcategoriaActiva() === sub"
+            (click)="subcategoriaActiva.set(sub)"
+          >
+            {{ sub }}
+          </button>
+        }
+      </div>
+    }
+  </section>
+
+  <!-- Secciones de Productos agrupadas por Categoría / Subcategoría -->
+  @if (loading()) {
+    <div class="store-state-box">Cargando catálogo disponible...</div>
+  } @else if (seccionesCatalogo().length === 0) {
+    <div class="store-state-box">
+      <p>No encontramos productos disponibles con esa búsqueda o categoría.</p>
+      <button type="button" class="reset-filter-btn" (click)="limpiarFiltros()">
+        Ver todo el catálogo
+      </button>
+    </div>
+  } @else {
+    <div class="sections-stack">
+      @for (seccion of seccionesCatalogo(); track seccion.titulo) {
+        <section class="category-section">
+          <header class="section-heading" appScrollReveal>
+            <div class="section-heading-left">
+              <h2>{{ seccion.titulo }}</h2>
+              <span class="section-count">
+                {{ seccion.productos.length }}
+                {{ seccion.productos.length === 1 ? 'producto' : 'productos' }}
+              </span>
+            </div>
+            <div class="section-divider"></div>
+          </header>
+
+          <div class="products-grid">
+            @for (prod of seccion.productos; track prod.id; let i = $index) {
+              @let selVar = getSelectedVariant(prod);
+              @let stockDisp = getStockDisponible(prod);
+              <article
+                class="product-card"
+                appScrollReveal
+                [revealDelay]="(i % 4) * 65"
+              >
+                <!-- Foto del producto -->
+                <div class="card-media">
+                  @if (selVar?.imagen_url || prod.imagen_url; as imgUrl) {
+                    <img [src]="imgUrl" [alt]="prod.nombre" loading="lazy" />
+                  } @else {
+                    <div class="media-fallback" aria-hidden="true">
+                      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M12 3l1.9 4.6L19 9.5l-4.2 3.3 1.3 5.2L12 15.2 7.9 18l1.3-5.2L5 9.5l5.1-1.9L12 3z"></path>
+                      </svg>
+                      <span>ISANOX</span>
+                    </div>
+                  }
+                </div>
+
+                <!-- Cuerpo de la tarjeta (sin etiquetas internas de proveedor + precio grande) -->
+                <div class="card-body">
+                  <div class="title-price-block">
+                    <h3 class="prod-title">{{ prod.nombre }}</h3>
+                    <div class="prod-price-large">
+                      {{ prod.precio_venta | currency: 'MXN' : 'symbol-narrow' : '1.0-2' }}
+                    </div>
+                  </div>
+
+                  @if (prod.descripcion) {
+                    <p class="prod-desc">{{ prod.descripcion }}</p>
+                  }
+
+                  <!-- Selectores circulares de variantes (Swatches con color real) -->
+                  @if (prod.variantes.length > 0) {
+                    <div class="swatches-block">
+                      <div class="swatches-row">
+                        @for (v of prod.variantes; track v.id) {
+                          @let swatchHex = getSwatchColor(v);
+                          <button
+                            type="button"
+                            class="swatch-btn"
+                            [class.selected]="selVar?.id === v.id"
+                            [class.out]="v.stock <= 0"
+                            [class.color-circle]="!!swatchHex"
+                            [class.light-circle]="isLightSwatch(swatchHex)"
+                            [style.backgroundColor]="swatchHex || null"
+                            [disabled]="v.stock <= 0"
+                            [title]="v.nombre_variante + ' (' + v.stock + ' disp.)'"
+                            [attr.aria-label]="v.nombre_variante + ', ' + v.stock + ' disponibles'"
+                            (click)="selectVariant(prod, v)"
+                          >
+                            @if (!swatchHex) {
+                              <span>{{ getSwatchModelLabel(v.nombre_variante) }}</span>
+                            }
+                          </button>
+                        }
+                      </div>
+                      <div class="variant-caption">
+                        @if (selVar) {
+                          <span class="selected-var-name">{{ selVar.nombre_variante }}</span>
+                          <span class="stock-label">· {{ selVar.stock }} disp.</span>
+                        } @else {
+                          <span class="stock-label">Elige un tono disponible</span>
+                        }
+                      </div>
+                    </div>
+                  } @else {
+                    <div class="stock-single">
+                      <span>Disponibles: {{ prod.stock_total }} pzas</span>
+                    </div>
+                  }
+
+                  <!-- Controles de cantidad y botón Agregar -->
+                  <div class="card-actions">
+                    <div class="card-qty">
+                      <button
+                        type="button"
+                        (click)="cambiarCantidad(prod, -1)"
+                        [disabled]="stockDisp <= 0 || getCantidad(prod.id) <= 1"
+                        aria-label="Restar"
+                      >
+                        −
+                      </button>
+                      <span>{{ getCantidad(prod.id) }}</span>
+                      <button
+                        type="button"
+                        (click)="cambiarCantidad(prod, 1)"
+                        [disabled]="stockDisp <= 0 || getCantidad(prod.id) >= stockDisp"
+                        aria-label="Sumar"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="add-cart-btn"
+                      [disabled]="stockDisp <= 0"
+                      (click)="agregarAlApartado(prod)"
+                    >
+                      Agregar al apartado
+                    </button>
+                  </div>
+                </div>
+              </article>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  }
+</div>

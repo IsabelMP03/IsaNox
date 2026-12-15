@@ -1,4 +1,11 @@
-export type OrderStatus = 'Pendiente' | 'Liquidado' | 'Cancelado';
+export type OrderStatus =
+  | 'Pendiente'
+  | 'Liquidado'
+  | 'Cancelado'
+  | 'PENDIENTE_APROBACION'
+  | 'APROBADO'
+  | 'ENTREGADO'
+  | 'CANCELADO';
 
 export type ExpenseCategory =
   | 'Materiales de entrega'
@@ -16,8 +23,11 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
 export interface AuthUser {
   id: number;
   nombre: string;
-  username: string;
-  rol: string;
+  username: string | null;
+  telefono: string | null;
+  rol: 'admin' | 'cliente' | string;
+  role: 'admin' | 'cliente' | string;
+  customer_id: number | null;
   activo: boolean;
 }
 
@@ -27,10 +37,120 @@ export interface LoginResponse {
   user: AuthUser;
 }
 
+export interface CatalogoVariante {
+  id: number;
+  nombre_variante: string;
+  color_hex: string | null;
+  imagen_url: string | null;
+  stock: number;
+}
+
+export interface CatalogoProducto {
+  id: number;
+  nombre: string;
+  descripcion: string | null;
+  categoria: string | null;
+  subcategoria: string | null;
+  precio_venta: number;
+  imagen_url: string | null;
+  stock_total: number;
+  variantes: CatalogoVariante[];
+}
+
+export interface CarritoItem {
+  cartKey: string;
+  product_id: number;
+  nombre: string;
+  imagen_url: string | null;
+  precio_venta: number;
+  variant_id: number | null;
+  nombre_variante: string | null;
+  color_hex: string | null;
+  cantidad: number;
+  stock_maximo: number;
+}
+
+export interface ApartadoClienteCreate {
+  items: { product_id: number; variant_id: number | null; cantidad: number }[];
+  fecha_entrega?: string | null;
+  lugar_entrega?: string | null;
+  entrega_por_confirmar: boolean;
+  observaciones?: string | null;
+}
+
+export interface ApartadoEntregaUpdate {
+  fecha_entrega?: string | null;
+  lugar_entrega?: string | null;
+  entrega_por_confirmar: boolean;
+}
+
+export interface ApartadoPendienteAdminUpdate {
+  items: { product_id: number; variant_id: number | null; cantidad: number }[];
+  fecha_entrega?: string | null;
+  lugar_entrega?: string | null;
+  entrega_por_confirmar?: boolean;
+  observaciones?: string | null;
+}
+
+export interface SolicitudPendienteItem {
+  id: number;
+  product_id: number;
+  producto_nombre: string;
+  imagen_url: string | null;
+  variant_id: number | null;
+  nombre_variante: string | null;
+  color_hex: string | null;
+  cantidad: number;
+  precio_unitario: number;
+  subtotal: number;
+  stock_actual: number;
+  stock_suficiente: boolean;
+}
+
+export interface SolicitudPendienteAdmin {
+  id: number;
+  fecha_creacion: string;
+  estado: string;
+  origen: string;
+  total_orden: number;
+  fecha_entrega: string | null;
+  lugar_entrega: string | null;
+  entrega_por_confirmar: boolean;
+  observaciones: string | null;
+  todo_con_stock: boolean;
+  cliente: {
+    id: number;
+    nombre: string;
+    telefono: string | null;
+  } | null;
+  items: SolicitudPendienteItem[];
+}
+
+export interface AprobarApartadoResponse {
+  mensaje: string;
+  order_id: number;
+  estado: string;
+  cliente_nombre: string;
+  cliente_telefono: string | null;
+  whatsapp_url: string | null;
+  whatsapp_texto: string;
+}
+
+export interface ResetPasswordResponse {
+  mensaje: string;
+  user_id: number;
+  cliente_nombre: string;
+  cliente_telefono: string | null;
+  password_temporal: string;
+  whatsapp_url: string | null;
+  whatsapp_texto: string;
+}
+
 export interface ProductVariant {
   id: number;
   product_id: number;
   nombre_variante: string;
+  color_hex?: string | null;
   imagen_url: string | null;
   piezas_disponibles: number;
   piezas_apartadas: number;
@@ -40,20 +160,26 @@ export interface ProductVariant {
 export interface VariantCreate {
   nombre_variante: string;
   piezas_disponibles: number;
+  color_hex?: string | null;
   imagen_url?: string | null;
 }
 
 export interface VariantUpdate {
   nombre_variante?: string;
   piezas_disponibles?: number;
+  color_hex?: string | null;
   imagen_url?: string | null;
 }
 
 export interface Product {
   id: number;
   nombre: string;
+  descripcion?: string | null;
+  categoria?: string | null;
+  subcategoria?: string | null;
   precio_publico: number;
   presentacion: string | null;
+  presentacion_compra?: string | null;
   piezas_por_paquete: number;
   precio_paquete: number;
   costo_por_pieza: number;
@@ -81,8 +207,12 @@ export interface InventoryResponse {
 
 export interface ProductCreate {
   nombre: string;
+  descripcion?: string | null;
+  categoria?: string | null;
+  subcategoria?: string | null;
   precio_publico: number;
   presentacion?: string;
+  presentacion_compra?: string | null;
   piezas_por_paquete: number;
   precio_paquete: number;
   piezas_disponibles: number;
@@ -92,8 +222,12 @@ export interface ProductCreate {
 
 export interface ProductUpdate {
   nombre?: string;
+  descripcion?: string | null;
+  categoria?: string | null;
+  subcategoria?: string | null;
   precio_publico?: number;
   presentacion?: string;
+  presentacion_compra?: string | null;
   piezas_por_paquete?: number;
   precio_paquete?: number;
   piezas_disponibles?: number;
@@ -152,6 +286,10 @@ export interface Order {
   total_pagado: number;
   saldo_pendiente: number;
   observaciones: string | null;
+  fecha_entrega?: string | null;
+  lugar_entrega?: string | null;
+  entrega_por_confirmar?: boolean;
+  origen?: string;
   customer?: Customer;
   items: OrderItem[];
   payments: Payment[];

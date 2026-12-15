@@ -2,13 +2,19 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
+import { ApartadosService } from '../../services/apartados.service';
 import { ToastService } from '../../services/toast.service';
+import { AdminApartadosPendientesComponent } from '../../components/admin-apartados-pendientes/admin-apartados-pendientes.component';
+import { CustomDatePickerComponent } from '../../components/custom-date-picker/custom-date-picker.component';
 import {
+  AuthUser,
   CustomerWithOrders,
   Order,
   OrderCreate,
   Product,
   ProductVariant,
+  ResetPasswordResponse,
+  SolicitudPendienteAdmin,
 } from '../../models/isanox.models';
 
 interface CartItem {
@@ -30,17 +36,38 @@ const MESES_CORTOS = [
 @Component({
   selector: 'app-apartados',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, AdminApartadosPendientesComponent, CustomDatePickerComponent],
   templateUrl: './apartados.component.html',
   styleUrl: './apartados.component.css',
 })
 export class ApartadosComponent implements OnInit {
   readonly api = inject(ApiService);
+  private readonly apartadosService = inject(ApartadosService);
   private readonly toast = inject(ToastService);
 
+  readonly vistaActiva = signal<'clientas' | 'solicitudes_web'>('clientas');
   readonly clientas = signal<CustomerWithOrders[]>([]);
   readonly productos = signal<Product[]>([]);
   readonly loading = signal(false);
+
+  // Bandeja de solicitudes web pendientes y cuentas de clientas
+  readonly solicitudesPendientes = signal<SolicitudPendienteAdmin[]>([]);
+  readonly loadingSolicitudes = signal(false);
+
+  readonly cuentasWeb = signal<AuthUser[]>([]);
+  readonly resettingUserId = signal<number | null>(null);
+  readonly resetResult = signal<ResetPasswordResponse | null>(null);
+  readonly entregandoId = signal<number | null>(null);
+
+  readonly cuentasWebPorCustomer = computed(() => {
+    const map = new Map<number, AuthUser>();
+    for (const u of this.cuentasWeb()) {
+      if (u.customer_id != null) {
+        map.set(u.customer_id, u);
+      }
+    }
+    return map;
+  });
 
   readonly filtro = signal<ClientaFilter>('todas');
   readonly busqueda = signal('');
@@ -234,10 +261,113 @@ export class ApartadosComponent implements OnInit {
         this.productos.set(ordenados);
       },
     });
+
+    this.cargarSolicitudesPendientes();
+    this.cargarCuentasWeb();
+  }
+
+  cargarSolicitudesPendientes(): void {
+    this.loadingSolicitudes.set(true);
+    this.apartadosService.getPendientesAdmin().subscribe({
+      next: (lista) => {
+        this.solicitudesPendientes.set(lista);
+        this.loadingSolicitudes.set(false);
+      },
+      error: () => {
+        this.loadingSolicitudes.set(false);
+      },
+    });
+  }
+
+  cargarCuentasWeb(): void {
+    this.apartadosService.getCuentasClientesAdmin().subscribe({
+      next: (lista) => this.cuentasWeb.set(lista),
+      error: () => {},
+    });
+  }
+
+  getCuentaWeb(customerId: number): AuthUser | undefined {
+    return this.cuentasWebPorCustomer().get(customerId);
   }
 
   getProductImage(prod?: Product | null): string | null {
     return this.api.getImageUrl(prod?.imagen_url);
+  }
+
+  getItemImageUrl(imagenUrl: string | null | undefined): string | null {
+    return this.api.getImageUrl(imagenUrl);
+  }
+
+  isEstadoPendienteActivo(estado: string): boolean {
+    return estado === 'Pendiente' || estado === 'APROBADO';
+  }
+
+  isEstadoCompletado(estado: string): boolean {
+    return estado === 'Liquidado' || estado === 'ENTREGADO';
+  }
+
+  isEstadoCancelado(estado: string): boolean {
+    return estado === 'Cancelado' || estado === 'CANCELADO';
+  }
+
+  etiquetaEstado(estado: string): string {
+    switch (estado) {
+      case 'PENDIENTE_APROBACION':
+        return 'Por aprobar';
+      case 'APROBADO':
+        return 'Aprobado';
+      case 'ENTREGADO':
+        return 'Entregado';
+      case 'CANCELADO':
+        return 'Cancelado';
+      default:
+        return estado;
+    }
+  }
+
+  marcarEntregado(orden: Order, event?: Event): void {
+    event?.stopPropagation();
+    if (this.entregandoId() !== null) return;
+    this.entregandoId.set(orden.id);
+    this.apartadosService.marcarEntregadoAdmin(orden.id).subscribe({
+      next: () => {
+        this.entregandoId.set(null);
+        this.toast.success(`Pedido #${orden.id} marcado como Entregado.`);
+        this.cargarDatos();
+      },
+      error: (err) => {
+        this.entregandoId.set(null);
+        this.toast.error(err?.error?.detail || 'No se pudo marcar como entregado.');
+      },
+    });
+  }
+
+  restablecerClaveCliente(cuenta: AuthUser, event?: Event): void {
+    event?.stopPropagation();
+    if (this.resettingUserId() !== null) return;
+    this.resettingUserId.set(cuenta.id);
+    this.apartadosService.resetPasswordClienteAdmin(cuenta.id).subscribe({
+      next: (resp) => {
+        this.resettingUserId.set(null);
+        this.resetResult.set(resp);
+        this.toast.success(`Clave temporal generada para ${resp.cliente_nombre}.`);
+        if (resp.whatsapp_url) {
+          window.open(resp.whatsapp_url, '_blank', 'noopener');
+        }
+      },
+      error: (err) => {
+        this.resettingUserId.set(null);
+        this.toast.error(err?.error?.detail || 'No se pudo restablecer la contraseña.');
+      },
+    });
+  }
+
+  copiarClaveTemporal(clave: string): void {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(clave).then(() => {
+        this.toast.success('Contraseña temporal copiada al portapapeles.');
+      });
+    }
   }
 
   // ---- Acordeón Nivel 1 (Clienta) y Nivel 2 (Pedido) ----

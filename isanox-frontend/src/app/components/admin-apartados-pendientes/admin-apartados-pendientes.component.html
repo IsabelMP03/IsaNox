@@ -1,0 +1,370 @@
+<section class="web-inbox-section">
+  @if (loading()) {
+    <div class="card empty-state">Cargando solicitudes pendientes de la tienda web...</div>
+  } @else if (solicitudes().length === 0) {
+    <div class="card empty-state">
+      <div class="empty-inbox-icon">✨</div>
+      <strong>Sin apartados pendientes de aprobación</strong>
+      <p>Cuando una clienta aparte desde la tienda pública, su solicitud aparecerá aquí lista para revisar.</p>
+    </div>
+  } @else {
+    <div class="web-requests-grid">
+      @for (sol of solicitudes(); track sol.id) {
+        <article class="web-req-card" [class.stock-alert]="!sol.todo_con_stock">
+          <!-- Encabezado de la solicitud -->
+          <header class="web-req-head">
+            <div class="web-req-meta">
+              <div class="web-req-title-row">
+                <span class="order-num">Solicitud #{{ sol.id }}</span>
+                <span class="badge badge-web">TIENDA WEB</span>
+                <span class="badge badge-pending-web">PENDIENTE DE APROBACIÓN</span>
+              </div>
+              <div class="web-req-client">
+                <strong>{{ sol.cliente?.nombre || 'Clienta' }}</strong>
+                @if (sol.cliente?.telefono) {
+                  <span class="client-phone">📱 {{ sol.cliente?.telefono }}</span>
+                }
+                <span class="client-phone">· Solicitado: {{ formatFecha(sol.fecha_creacion) }}</span>
+              </div>
+            </div>
+
+            <div class="web-req-total">
+              <span>Total estimado</span>
+              <strong>{{ sol.total_orden | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+          </header>
+
+          <!-- Datos de entrega -->
+          <div class="web-req-delivery">
+            @if (sol.entrega_por_confirmar || (!sol.fecha_entrega && !sol.lugar_entrega)) {
+              <span class="delivery-pill">📍 Entrega: Por confirmar</span>
+            } @else {
+              <span class="delivery-pill confirmed">
+                🚚 Entrega:
+                <strong>{{ sol.fecha_entrega ? formatFecha(sol.fecha_entrega) : 'Fecha por definir' }}</strong>
+                @if (sol.lugar_entrega) {
+                  · {{ sol.lugar_entrega }}
+                }
+              </span>
+            }
+            @if (sol.observaciones) {
+              <span class="web-req-obs">Nota: <em>{{ sol.observaciones }}</em></span>
+            }
+          </div>
+
+          <!-- Lista de productos/variantes con semáforo de stock en vivo -->
+          <div class="web-req-items">
+            @for (it of sol.items; track it.id) {
+              <div class="web-req-item-row" [class.item-insufficient]="!it.stock_suficiente">
+                <div class="item-left">
+                  @if (getImageUrl(it.imagen_url); as imgUrl) {
+                    <img [src]="imgUrl" [alt]="it.producto_nombre" class="item-thumb" />
+                  } @else {
+                    <div class="item-thumb-placeholder">✦</div>
+                  }
+                  <div>
+                    <div class="item-title-line">
+                      <strong>{{ it.cantidad }}× {{ it.producto_nombre }}</strong>
+                      @if (it.nombre_variante) {
+                        <span class="color-tag">
+                          @if (it.color_hex) {
+                            <span class="swatch-dot" [style.background]="it.color_hex"></span>
+                          }
+                          {{ it.nombre_variante }}
+                        </span>
+                      }
+                    </div>
+                    <div class="item-price-sub">
+                      {{ it.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} c/u ·
+                      Subtotal: <strong>{{ it.subtotal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="item-stock-pill">
+                  @if (it.stock_suficiente) {
+                    <span class="badge badge-success">
+                      ✓ Stock actual: {{ it.stock_actual }} disp.
+                    </span>
+                  } @else {
+                    <span class="badge badge-danger">
+                      ⚠ Alerta stock: solo {{ it.stock_actual }} disp. (pide {{ it.cantidad }})
+                    </span>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+
+          <!-- Pie con acciones del administrador -->
+          <footer class="web-req-footer">
+            @if (!sol.todo_con_stock) {
+              <span class="stock-warning-msg">
+                ⚠ Otro pedido redujo el stock de uno o más tonos. Usa <strong>Editar</strong> para cambiar el tono/cantidad o rechazar.
+              </span>
+            } @else {
+              <span class="stock-ok-msg">
+                ✓ Existencias verificadas. Al aprobar se descuenta el stock, pasa al POS y abre WhatsApp.
+              </span>
+            }
+
+            <div class="action-group">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                (click)="abrirModalEditar(sol)"
+                [disabled]="approvingId() === sol.id"
+              >
+                ✎ Editar pedido
+              </button>
+              <button
+                type="button"
+                class="btn btn-danger btn-sm"
+                (click)="abrirModalRechazo(sol)"
+                [disabled]="approvingId() === sol.id"
+              >
+                Rechazar
+              </button>
+              <button
+                type="button"
+                class="btn btn-whatsapp btn-sm"
+                (click)="aprobarSolicitud(sol)"
+                [disabled]="!sol.todo_con_stock || approvingId() === sol.id"
+              >
+                {{ approvingId() === sol.id ? 'Aprobando...' : '✓ Aprobar y Notificar por WhatsApp' }}
+              </button>
+            </div>
+          </footer>
+        </article>
+      }
+    </div>
+  }
+</section>
+
+<!-- =======================================================
+     MODAL: EDITAR SOLICITUD PENDIENTE ANTES DE APROBAR
+     ======================================================= -->
+@if (editTarget(); as sol) {
+  <div class="modal-backdrop" (click)="cerrarModalEditar()">
+    <div class="modal-card modal-lg" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h3>Ajustar Solicitud #{{ sol.id }} — {{ sol.cliente?.nombre }}</h3>
+          <p class="modal-sub">Cambia tonos agotados, ajusta cantidades o sustituye piezas antes de aprobar.</p>
+        </div>
+        <button type="button" class="modal-close" (click)="cerrarModalEditar()">×</button>
+      </div>
+
+      <div class="modal-body">
+        @if (editError(); as err) {
+          <div class="alert alert-error">{{ err }}</div>
+        }
+
+        <div class="edit-items-list">
+          @for (item of editItems(); track item.key) {
+            @let stockDisp = getStockActualItem(item);
+            @let variantes = getVariantesDeProducto(item.product_id);
+            <div class="edit-item-row" [class.edit-item-low]="stockDisp < item.cantidad">
+              <div class="edit-item-info">
+                <strong>{{ item.producto_nombre }}</strong>
+                <span class="edit-item-price">
+                  {{ item.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }} c/u
+                </span>
+                @if (variantes.length > 0) {
+                  <div class="variant-select-sm">
+                    <app-custom-select
+                      [options]="getVarianteSelectOptions(item.product_id)"
+                      [value]="item.variant_id != null ? '' + item.variant_id : ''"
+                      placeholder="Elegir tono/color"
+                      theme="light"
+                      ariaLabel="Tono o color"
+                      (valueChange)="cambiarVarianteItem(item.key, $event)"
+                    />
+                  </div>
+                }
+              </div>
+
+              <div class="edit-item-controls">
+                <span
+                  class="badge"
+                  [class.badge-success]="stockDisp >= item.cantidad"
+                  [class.badge-danger]="stockDisp < item.cantidad"
+                >
+                  Disp: {{ stockDisp }}
+                </span>
+
+                <div class="qty-stepper-sm">
+                  <button
+                    type="button"
+                    (click)="cambiarCantidadItem(item.key, -1, true)"
+                    [disabled]="item.cantidad <= 1"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min="1"
+                    [ngModel]="item.cantidad"
+                    (ngModelChange)="cambiarCantidadItem(item.key, $event, false)"
+                  />
+                  <button type="button" (click)="cambiarCantidadItem(item.key, 1, true)">+</button>
+                </div>
+
+                <strong class="edit-item-sub">
+                  {{ item.cantidad * item.precio_unitario | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
+
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  title="Quitar producto"
+                  (click)="eliminarItemEdicion(item.key)"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          } @empty {
+            <div class="empty-edit-list">
+              Sin productos. Agrega un producto sustituto abajo o rechaza esta solicitud.
+            </div>
+          }
+        </div>
+
+        <!-- Agregar producto sustituto rápido -->
+        <div class="substitute-box">
+          <label class="form-label" for="editSubSearch">Agregar producto sustituto (opcional)</label>
+          <input
+            id="editSubSearch"
+            type="text"
+            class="form-control"
+            placeholder="Buscar cosmético con stock disponible..."
+            [ngModel]="editSearch()"
+            (ngModelChange)="editSearch.set($event)"
+          />
+          <div class="substitute-pills">
+            @for (prod of productosSugeridos(); track prod.id) {
+              <button
+                type="button"
+                class="substitute-pill"
+                (click)="agregarProductoSustituto(prod)"
+              >
+                + {{ prod.nombre }} ({{ prod.piezas_disponibles }})
+              </button>
+            }
+          </div>
+        </div>
+
+        <!-- Ajuste de entrega y notas -->
+        <div class="edit-delivery-box">
+          <label class="checkbox-inline">
+            <input
+              type="checkbox"
+              [ngModel]="editEntregaPorConfirmar()"
+              (ngModelChange)="editEntregaPorConfirmar.set($event)"
+            />
+            <span>Entrega por confirmar con la clienta</span>
+          </label>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label">Fecha de entrega</label>
+              <app-custom-date-picker
+                [value]="editFechaEntrega()"
+                [disabled]="editEntregaPorConfirmar()"
+                [disablePast]="false"
+                [openUp]="true"
+                theme="light"
+                placeholder="Elegir fecha"
+                (valueChange)="editFechaEntrega.set($event)"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="editLugarEnt">Lugar / Punto de entrega</label>
+              <input
+                id="editLugarEnt"
+                type="text"
+                class="form-control"
+                placeholder="Ej. Estación / Punto medio"
+                [disabled]="editEntregaPorConfirmar()"
+                [ngModel]="editLugarEntrega()"
+                (ngModelChange)="editLugarEntrega.set($event)"
+              />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="editObs">Observaciones / Nota del ajuste</label>
+            <input
+              id="editObs"
+              type="text"
+              class="form-control"
+              placeholder="Ej. Se cambió tono Rosa por Coral por stock"
+              [ngModel]="editObservaciones()"
+              (ngModelChange)="editObservaciones.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="edit-total-bar">
+          <span>Nuevo total del apartado:</span>
+          <strong>{{ editTotalEstimado() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalEditar()">Cancelar</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="guardarEdicionSolicitud()"
+          [disabled]="savingEdit() || editItems().length === 0"
+        >
+          {{ savingEdit() ? 'Guardando...' : 'Guardar Cambios' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- =======================================================
+     MODAL: RECHAZAR SOLICITUD PENDIENTE
+     ======================================================= -->
+@if (rejectTarget(); as sol) {
+  <div class="modal-backdrop" (click)="cerrarModalRechazo()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Rechazar Solicitud #{{ sol.id }}</h3>
+        <button type="button" class="modal-close" (click)="cerrarModalRechazo()">×</button>
+      </div>
+      <div class="modal-body">
+        <p>
+          ¿Confirmas que deseas rechazar la solicitud de <strong>{{ sol.cliente?.nombre }}</strong>?
+          El pedido pasará a estado <strong>CANCELADO</strong> sin descontar inventario.
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="rejectMotivoInput">Motivo (opcional)</label>
+          <input
+            id="rejectMotivoInput"
+            type="text"
+            class="form-control"
+            placeholder="Ej. Tono agotado / sin respuesta"
+            [ngModel]="rejectMotivo()"
+            (ngModelChange)="rejectMotivo.set($event)"
+          />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalRechazo()">Volver</button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          (click)="confirmarRechazo()"
+          [disabled]="rejecting()"
+        >
+          {{ rejecting() ? 'Rechazando...' : 'Sí, Rechazar Solicitud' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

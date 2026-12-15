@@ -7,83 +7,194 @@
       <div class="login-logo-frame">
         <img src="Logo_principal.png" alt="ISANOX Beauty" class="login-logo" />
       </div>
-      <p class="login-tagline">Punto de Venta &amp; Administración</p>
+      <p class="login-tagline">ISANOX Beauty · Tienda &amp; POS</p>
     </div>
 
     <div class="login-card">
+      <!-- Pestañas unificadas: Iniciar Sesión / Crear Cuenta -->
+      <div class="auth-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="auth-tab"
+          [class.active]="activeTab() === 'login'"
+          [attr.aria-selected]="activeTab() === 'login'"
+          (click)="cambiarTab('login')"
+        >
+          Iniciar Sesión
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="auth-tab"
+          [class.active]="activeTab() === 'register'"
+          [attr.aria-selected]="activeTab() === 'register'"
+          (click)="cambiarTab('register')"
+        >
+          Crear Cuenta
+        </button>
+      </div>
+
       <div class="login-card-header">
-        <h1>Bienvenida</h1>
-        <p>Inicia sesión para gestionar ventas, apartados, inventario y cortes semanales.</p>
+        @if (activeTab() === 'login') {
+          <h1>Bienvenida</h1>
+          <p>Ingresa con tu teléfono de clienta (10 dígitos) o tu usuario de administración.</p>
+        } @else {
+          <h1>Crea tu cuenta</h1>
+          <p>Regístrate con tu número de 10 dígitos para apartar productos y ver tu historial.</p>
+        }
       </div>
 
       @if (error(); as err) {
         <div class="alert alert-error login-alert">{{ err }}</div>
       }
 
-      <form (ngSubmit)="iniciarSesion()" class="login-form">
-        <div class="form-group">
-          <label class="form-label" for="loginUsername">Usuario</label>
-          <input
-            id="loginUsername"
-            name="username"
-            type="text"
-            autocomplete="username"
-            class="form-control"
-            placeholder="Ej. admin"
-            [ngModel]="username()"
-            (ngModelChange)="username.set($event)"
-            required
-          />
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="loginPassword">Contraseña</label>
-          <div class="password-field">
+      @if (activeTab() === 'login') {
+        <form (ngSubmit)="iniciarSesion()" class="login-form">
+          <div class="form-group">
+            <label class="form-label" for="loginUsername">Teléfono (10 dígitos) o Usuario</label>
             <input
-              id="loginPassword"
-              name="password"
-              [type]="showPassword() ? 'text' : 'password'"
-              autocomplete="current-password"
+              id="loginUsername"
+              name="username"
+              type="text"
+              autocomplete="username"
               class="form-control"
-              placeholder="••••••••"
-              [ngModel]="password()"
-              (ngModelChange)="password.set($event)"
+              placeholder="Ej. 5512345678 o admin"
+              [ngModel]="username()"
+              (ngModelChange)="username.set($event)"
               required
             />
-            <button
-              type="button"
-              class="toggle-pass-btn"
-              (click)="showPassword.set(!showPassword())"
-              [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
-              [title]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
-            >
-              @if (showPassword()) {
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
-                  <line x1="1" y1="1" x2="23" y2="23"></line>
-                </svg>
-              } @else {
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                  <circle cx="12" cy="12" r="3"></circle>
-                </svg>
-              }
-            </button>
           </div>
-        </div>
 
-        <button type="submit" class="btn btn-primary login-submit" [disabled]="loading()">
-          @if (loading()) {
-            Verificando acceso...
-          } @else {
-            Iniciar Sesión
-          }
-        </button>
-      </form>
+          <div class="form-group">
+            <label class="form-label" for="loginPassword">Contraseña</label>
+            <div class="password-field">
+              <input
+                id="loginPassword"
+                name="password"
+                [type]="showPassword() ? 'text' : 'password'"
+                autocomplete="current-password"
+                class="form-control"
+                placeholder="••••••••"
+                [ngModel]="password()"
+                (ngModelChange)="password.set($event)"
+                required
+              />
+              <button
+                type="button"
+                class="toggle-pass-btn"
+                (click)="showPassword.set(!showPassword())"
+                [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+                [title]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+              >
+                @if (showPassword()) {
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                  </svg>
+                } @else {
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                }
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary login-submit" [disabled]="loading()">
+            {{ loading() ? 'Verificando acceso...' : 'Iniciar Sesión' }}
+          </button>
+
+          <a routerLink="/tienda" class="back-store-link">
+            Explorar el catálogo público sin iniciar sesión →
+          </a>
+        </form>
+      } @else {
+        <form (ngSubmit)="crearCuenta()" class="login-form">
+          <div class="form-group">
+            <label class="form-label" for="regNombre">Tu nombre completo</label>
+            <input
+              id="regNombre"
+              name="regNombre"
+              type="text"
+              autocomplete="name"
+              class="form-control"
+              placeholder="Ej. María López"
+              [ngModel]="regNombre()"
+              (ngModelChange)="regNombre.set($event)"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="regTelefono">Teléfono / WhatsApp (10 dígitos)</label>
+            <input
+              id="regTelefono"
+              name="regTelefono"
+              type="tel"
+              inputmode="numeric"
+              maxlength="10"
+              autocomplete="tel-national"
+              class="form-control"
+              placeholder="Ej. 5512345678"
+              [ngModel]="regTelefono()"
+              (ngModelChange)="onTelefonoInput($event)"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="regPassword">Crea una contraseña</label>
+            <div class="password-field">
+              <input
+                id="regPassword"
+                name="regPassword"
+                [type]="showRegPassword() ? 'text' : 'password'"
+                autocomplete="new-password"
+                class="form-control"
+                placeholder="Mínimo 4 caracteres"
+                [ngModel]="regPassword()"
+                (ngModelChange)="regPassword.set($event)"
+                required
+              />
+              <button
+                type="button"
+                class="toggle-pass-btn"
+                (click)="showRegPassword.set(!showRegPassword())"
+                [attr.aria-label]="showRegPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+                [title]="showRegPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+              >
+                @if (showRegPassword()) {
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                  </svg>
+                } @else {
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                }
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary login-submit" [disabled]="loading()">
+            {{ loading() ? 'Creando tu cuenta...' : 'Crear Cuenta y Entrar' }}
+          </button>
+
+          <a routerLink="/tienda" class="back-store-link">
+            Explorar el catálogo público sin iniciar sesión →
+          </a>
+        </form>
+      }
     </div>
 
-    <p class="login-footer">ISANOX Beauty · Sistema POS Protegido</p>
+    <p class="login-footer">ISANOX Beauty · Cosméticos &amp; Accesorios</p>
   </div>
 </div>

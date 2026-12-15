@@ -1,21 +1,29 @@
 import os
-import uuid
 import unicodedata
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session, joinedload
 
 import auth
 import models
+import schemas
 from database import SessionLocal, engine, get_db
+
+# ==========================================
+# CONSTANTES DE ESTADOS DE PEDIDOS
+# ==========================================
+ESTADOS_ACTIVOS_CON_STOCK = {"Pendiente", "APROBADO"}
+ESTADOS_FINALIZADOS = {"Liquidado", "ENTREGADO"}
+ESTADOS_CANCELADOS = {"Cancelado", "CANCELADO"}
 
 # ==========================================
 # DIRECTORIO DE SUBIDAS (FOTOS DE PRODUCTOS)
@@ -30,55 +38,182 @@ MAX_IMAGE_SIZE_BYTES = 6 * 1024 * 1024  # 6 MB
 
 
 # ==========================================
-# MIGRACIONES SEGURAS PARA SQLITE EXISTENTE
+# AUTO-MIGRACIONES SEGURAS (SQLITE & POSTGRESQL)
 # ==========================================
-def _asegurar_migraciones_sqlite(target_engine=engine) -> None:
-    """Crea tablas nuevas y agrega columnas faltantes sin borrar isanox.db."""
+def _asegurar_migraciones_bd(target_engine=engine) -> None:
+    """Crea tablas nuevas y agrega columnas faltantes sin borrar datos existentes."""
     models.Base.metadata.create_all(bind=target_engine)
-    if target_engine.dialect.name != "sqlite":
-        return
+    dialect = target_engine.dialect.name
 
-    with target_engine.begin() as conn:
-        prod_cols = {
-            row[1]
-            for row in conn.execute(text("PRAGMA table_info(products)")).fetchall()
-        }
-        if "imagen_url" not in prod_cols:
-            conn.execute(text("ALTER TABLE products ADD COLUMN imagen_url VARCHAR(255)"))
+    if dialect == "sqlite":
+        with target_engine.begin() as conn:
+            # 1. Tabla users: asegurar username nullable, telefono unique y customer_id
+            user_info = conn.execute(text("PRAGMA table_info(users)")).fetchall()
+            user_cols = {row[1]: row for row in user_info}
+            username_notnull = user_cols["username"][3] == 1 if "username" in user_cols else False
+            needs_users_rebuild = (
+                username_notnull
+                or "telefono" not in user_cols
+                or "customer_id" not in user_cols
+            )
+            if needs_users_rebuild and len(user_info) > 0:
+                conn.execute(text("PRAGMA foreign_keys=OFF"))
+                conn.execute(
+                    text(
+                        """
+                        CREATE TABLE users_new (
+                            id INTEGER NOT NULL PRIMARY KEY,
+                            nombre VARCHAR(120) NOT NULL,
+                            username VARCHAR(60) UNIQUE,
+                            telefono VARCHAR(10) UNIQUE,
+                            password_hash VARCHAR(255) NOT NULL,
+                            rol VARCHAR(30) NOT NULL DEFAULT 'cliente',
+                            customer_id INTEGER REFERENCES customers(id),
+                            activo BOOLEAN NOT NULL DEFAULT 1,
+                            created_at DATETIME
+                        )
+                        """
+                    )
+                )
+                tel_expr = "telefono" if "telefono" in user_cols else "NULL"
+                cid_expr = "customer_id" if "customer_id" in user_cols else "NULL"
+                conn.execute(
+                    text(
+                        f"""
+                        INSERT INTO users_new (id, nombre, username, telefono, password_hash, rol, customer_id, activo, created_at)
+                        SELECT id, nombre, username, {tel_expr}, password_hash, rol, {cid_expr}, activo, created_at
+                        FROM users
+                        """
+                    )
+                )
+                conn.execute(text("DROP TABLE users"))
+                conn.execute(text("ALTER TABLE users_new RENAME TO users"))
+                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_telefono ON users (telefono)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_customer_id ON users (customer_id)"))
+                conn.execute(text("PRAGMA foreign_keys=ON"))
 
-        item_cols = {
-            row[1]
-            for row in conn.execute(text("PRAGMA table_info(order_items)")).fetchall()
-        }
-        if "variant_id" not in item_cols:
+            # 2. Tabla customers: índice único en telefono (NULL múltiples permitidos en SQLite)
+            conn.execute(
+                text("CREATE UNIQUE INDEX IF NOT EXISTS ix_customers_telefono ON customers (telefono)")
+            )
+
+            # 3. Tabla products
+            prod_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(products)")).fetchall()
+            }
+            if "imagen_url" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN imagen_url VARCHAR(255)"))
+            if "activo" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN activo BOOLEAN NOT NULL DEFAULT 1"))
+            if "descripcion" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN descripcion TEXT"))
+            if "categoria" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN categoria VARCHAR(80)"))
+            if "subcategoria" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN subcategoria VARCHAR(100)"))
+            if "presentacion_compra" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN presentacion_compra VARCHAR(80)"))
+
+            # Migrar valores de empaque de proveedor hacia presentacion_compra y limpiar categoria
             conn.execute(
                 text(
-                    "ALTER TABLE order_items ADD COLUMN variant_id INTEGER "
-                    "REFERENCES product_variants(id)"
+                    """
+                    UPDATE products
+                    SET presentacion_compra = categoria
+                    WHERE (presentacion_compra IS NULL OR TRIM(presentacion_compra) = '')
+                      AND LOWER(TRIM(COALESCE(categoria, ''))) IN (
+                        'caja completa', 'media caja', 'medio paquete', 'paquete completo', 'por pieza'
+                      )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    UPDATE products
+                    SET presentacion_compra = presentacion
+                    WHERE (presentacion_compra IS NULL OR TRIM(presentacion_compra) = '')
+                      AND presentacion IS NOT NULL AND TRIM(presentacion) != ''
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    UPDATE products
+                    SET categoria = 'General'
+                    WHERE categoria IS NULL
+                       OR TRIM(categoria) = ''
+                       OR LOWER(TRIM(categoria)) IN (
+                         'caja completa', 'media caja', 'medio paquete', 'paquete completo', 'por pieza'
+                       )
+                    """
                 )
             )
 
-        exp_cols = {
-            row[1]
-            for row in conn.execute(text("PRAGMA table_info(expenses)")).fetchall()
-        }
-        added_exp_cols = False
-        if "monto_ventas" not in exp_cols:
-            conn.execute(
-                text("ALTER TABLE expenses ADD COLUMN monto_ventas FLOAT NOT NULL DEFAULT 0.0")
-            )
-            added_exp_cols = True
-        if "monto_aportacion_personal" not in exp_cols:
-            conn.execute(
-                text(
-                    "ALTER TABLE expenses ADD COLUMN monto_aportacion_personal "
-                    "FLOAT NOT NULL DEFAULT 0.0"
+            # 4. Tabla product_variants
+            var_cols = {
+                row[1]
+                for row in conn.execute(text("PRAGMA table_info(product_variants)")).fetchall()
+            }
+            if "color_hex" not in var_cols:
+                conn.execute(text("ALTER TABLE product_variants ADD COLUMN color_hex VARCHAR(20)"))
+            if "imagen_url" not in var_cols:
+                conn.execute(text("ALTER TABLE product_variants ADD COLUMN imagen_url VARCHAR(255)"))
+            if "activo" not in var_cols:
+                conn.execute(
+                    text("ALTER TABLE product_variants ADD COLUMN activo BOOLEAN NOT NULL DEFAULT 1")
                 )
-            )
-            added_exp_cols = True
 
-        # Compatibilidad con historial existente donde ambos montos están en 0
-        if added_exp_cols or ("monto_ventas" in exp_cols and "monto_aportacion_personal" in exp_cols):
+            # 5. Tabla orders
+            ord_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(orders)")).fetchall()
+            }
+            if "fecha_entrega" not in ord_cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN fecha_entrega VARCHAR(30)"))
+            if "lugar_entrega" not in ord_cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN lugar_entrega VARCHAR(255)"))
+            if "entrega_por_confirmar" not in ord_cols:
+                conn.execute(
+                    text("ALTER TABLE orders ADD COLUMN entrega_por_confirmar BOOLEAN NOT NULL DEFAULT 1")
+                )
+            if "origen" not in ord_cols:
+                conn.execute(
+                    text("ALTER TABLE orders ADD COLUMN origen VARCHAR(30) NOT NULL DEFAULT 'POS'")
+                )
+
+            # Normalizar nombres antiguos de SqlEnum en orders sin romper estados nuevos
+            conn.execute(text("UPDATE orders SET estado = 'Pendiente' WHERE estado = 'PENDIENTE'"))
+            conn.execute(text("UPDATE orders SET estado = 'Liquidado' WHERE estado = 'LIQUIDADO'"))
+
+            # 6. Tabla order_items
+            item_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(order_items)")).fetchall()
+            }
+            if "variant_id" not in item_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE order_items ADD COLUMN variant_id INTEGER "
+                        "REFERENCES product_variants(id)"
+                    )
+                )
+
+            # 7. Tabla expenses
+            exp_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(expenses)")).fetchall()
+            }
+            if "monto_ventas" not in exp_cols:
+                conn.execute(
+                    text("ALTER TABLE expenses ADD COLUMN monto_ventas FLOAT NOT NULL DEFAULT 0.0")
+                )
+            if "monto_aportacion_personal" not in exp_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE expenses ADD COLUMN monto_aportacion_personal "
+                        "FLOAT NOT NULL DEFAULT 0.0"
+                    )
+                )
             conn.execute(
                 text(
                     "UPDATE expenses "
@@ -96,13 +231,66 @@ def _asegurar_migraciones_sqlite(target_engine=engine) -> None:
                 )
             )
 
+    elif dialect == "postgresql":
+        with target_engine.begin() as conn:
+            stmts = [
+                "ALTER TABLE users ALTER COLUMN username DROP NOT NULL",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS telefono VARCHAR(10)",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS customer_id INTEGER REFERENCES customers(id)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_telefono ON users (telefono)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_customers_telefono ON customers (telefono)",
+                "ALTER TABLE products ADD COLUMN IF NOT EXISTS imagen_url VARCHAR(255)",
+                "ALTER TABLE products ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE",
+                "ALTER TABLE products ADD COLUMN IF NOT EXISTS descripcion TEXT",
+                "ALTER TABLE products ADD COLUMN IF NOT EXISTS categoria VARCHAR(80)",
+                "ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategoria VARCHAR(100)",
+                "ALTER TABLE products ADD COLUMN IF NOT EXISTS presentacion_compra VARCHAR(80)",
+                """
+                UPDATE products
+                SET presentacion_compra = categoria
+                WHERE (presentacion_compra IS NULL OR TRIM(presentacion_compra) = '')
+                  AND LOWER(TRIM(COALESCE(categoria, ''))) IN (
+                    'caja completa', 'media caja', 'medio paquete', 'paquete completo', 'por pieza'
+                  )
+                """,
+                """
+                UPDATE products
+                SET presentacion_compra = presentacion
+                WHERE (presentacion_compra IS NULL OR TRIM(presentacion_compra) = '')
+                  AND presentacion IS NOT NULL AND TRIM(presentacion) != ''
+                """,
+                """
+                UPDATE products
+                SET categoria = 'General'
+                WHERE categoria IS NULL
+                   OR TRIM(categoria) = ''
+                   OR LOWER(TRIM(categoria)) IN (
+                     'caja completa', 'media caja', 'medio paquete', 'paquete completo', 'por pieza'
+                   )
+                """,
+                "ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS color_hex VARCHAR(20)",
+                "ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS imagen_url VARCHAR(255)",
+                "ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE",
+                "ALTER TABLE orders ADD COLUMN IF NOT EXISTS fecha_entrega VARCHAR(30)",
+                "ALTER TABLE orders ADD COLUMN IF NOT EXISTS lugar_entrega VARCHAR(255)",
+                "ALTER TABLE orders ADD COLUMN IF NOT EXISTS entrega_por_confirmar BOOLEAN NOT NULL DEFAULT TRUE",
+                "ALTER TABLE orders ADD COLUMN IF NOT EXISTS origen VARCHAR(30) NOT NULL DEFAULT 'POS'",
+                "ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_id INTEGER REFERENCES product_variants(id)",
+                "ALTER TABLE expenses ADD COLUMN IF NOT EXISTS monto_ventas DOUBLE PRECISION NOT NULL DEFAULT 0.0",
+                "ALTER TABLE expenses ADD COLUMN IF NOT EXISTS monto_aportacion_personal DOUBLE PRECISION NOT NULL DEFAULT 0.0",
+            ]
+            for sql in stmts:
+                conn.execute(text(sql))
 
-_asegurar_migraciones_sqlite()
+
+# Alias para compatibilidad con scripts/tests previos
+_asegurar_migraciones_sqlite = _asegurar_migraciones_bd
+_asegurar_migraciones_bd()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    _asegurar_migraciones_sqlite()
+    _asegurar_migraciones_bd()
     db = SessionLocal()
     try:
         auth.ensure_default_admin(db)
@@ -111,7 +299,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="IsaNox POS API", version="3.0.0", lifespan=lifespan)
+app = FastAPI(title="IsaNox POS & Tienda API", version="4.0.0", lifespan=lifespan)
 
 DEFAULT_CORS_ORIGINS = [
     "https://isanox.amrayas.com",
@@ -140,112 +328,45 @@ app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 
 # ==========================================
-# ESQUEMAS PYDANTIC (Datos que recibe la API)
+# HELPERS DE SERIALIZACIÓN, STOCK Y WHATSAPP
 # ==========================================
 
-class LoginRequest(BaseModel):
-    username: str
-    password: str
+def _normalizar_nombre(texto: str) -> str:
+    limpio = " ".join(texto.strip().split()).lower()
+    return "".join(
+        ch for ch in unicodedata.normalize("NFD", limpio)
+        if unicodedata.category(ch) != "Mn"
+    )
 
 
-class VariantCreate(BaseModel):
-    nombre_variante: str
-    piezas_disponibles: int = 0
-    imagen_url: Optional[str] = None
+def _limpiar_telefono_mx(telefono: Optional[str]) -> Optional[str]:
+    if not telefono:
+        return None
+    digitos = "".join(ch for ch in telefono if ch.isdigit())
+    if len(digitos) == 10:
+        return digitos
+    if len(digitos) > 10:
+        return digitos[-10:]
+    return digitos or None
 
 
-class VariantUpdate(BaseModel):
-    nombre_variante: Optional[str] = None
-    piezas_disponibles: Optional[int] = None
-    imagen_url: Optional[str] = None
+def _construir_whatsapp_url(telefono: Optional[str], mensaje: str) -> Optional[str]:
+    tel = _limpiar_telefono_mx(telefono)
+    if not tel or len(tel) != 10:
+        return None
+    mensaje_codificado = quote(mensaje, encoding="utf-8", safe="")
+    return f"https://api.whatsapp.com/send?phone=521{tel}&text={mensaje_codificado}"
 
-
-class ProductCreate(BaseModel):
-    nombre: str
-    precio_publico: float
-    presentacion: Optional[str] = "Paquete completo"
-    piezas_por_paquete: int
-    precio_paquete: float
-    piezas_disponibles: int = 0
-    piezas_vendidas: int = 0
-    variantes: Optional[List[VariantCreate]] = None
-
-
-class ProductUpdate(BaseModel):
-    nombre: Optional[str] = None
-    precio_publico: Optional[float] = None
-    presentacion: Optional[str] = None
-    piezas_por_paquete: Optional[int] = None
-    precio_paquete: Optional[float] = None
-    piezas_disponibles: Optional[int] = None
-
-
-class OrderItemInput(BaseModel):
-    product_id: int
-    variant_id: Optional[int] = None
-    cantidad: int
-    precio_unitario: Optional[float] = None  # Si no se envía, toma el precio del inventario
-
-
-class OrderCreate(BaseModel):
-    cliente_nombre: str
-    telefono: Optional[str] = None
-    fecha_creacion: Optional[date] = None
-    fecha_limite: Optional[date] = None
-    anticipo: float = 0.0
-    observaciones: Optional[str] = None
-    items: List[OrderItemInput]
-
-
-class OrderAddItems(BaseModel):
-    items: List[OrderItemInput]
-
-
-class PaymentCreate(BaseModel):
-    monto: float
-    fecha: Optional[date] = None
-    notas: Optional[str] = None
-
-
-class ExpenseCreate(BaseModel):
-    concepto: str
-    cantidad_comprada: Optional[str] = "1 pieza"
-    costo_total: Optional[float] = None
-    monto_ventas: Optional[float] = None
-    monto_aportacion_personal: Optional[float] = None
-    categoria: models.ExpenseCategory
-    es_recuperable: bool = False
-    fecha: Optional[date] = None
-
-
-class ExpenseUpdate(BaseModel):
-    concepto: Optional[str] = None
-    cantidad_comprada: Optional[str] = None
-    costo_total: Optional[float] = None
-    monto_ventas: Optional[float] = None
-    monto_aportacion_personal: Optional[float] = None
-    categoria: Optional[models.ExpenseCategory] = None
-    es_recuperable: Optional[bool] = None
-    fecha: Optional[date] = None
-
-
-class WeeklyCutCreate(BaseModel):
-    inicio_semana: date
-    fin_semana: date
-    etapa: int = 1
-    efectivo_inicial: float = 0.0
-
-
-# ==========================================
-# HELPERS DE SERIALIZACIÓN Y STOCK
-# ==========================================
 
 def _serializar_variante(v: models.ProductVariant) -> dict:
     return {
         "id": v.id,
         "product_id": v.product_id,
         "nombre_variante": v.nombre_variante,
+        "color_hex": v.color_hex,
         "imagen_url": v.imagen_url,
+        "activo": v.activo,
+        "stock": v.piezas_disponibles,
         "piezas_disponibles": v.piezas_disponibles,
         "piezas_apartadas": v.piezas_apartadas,
         "piezas_vendidas": v.piezas_vendidas,
@@ -253,15 +374,24 @@ def _serializar_variante(v: models.ProductVariant) -> dict:
 
 
 def _serializar_producto(p: models.Product, incluir_variantes: bool = True) -> dict:
+    presentacion_val = p.presentacion_compra or p.presentacion
     data = {
         "id": p.id,
         "nombre": p.nombre,
+        "descripcion": p.descripcion,
+        "categoria": p.categoria or "General",
+        "subcategoria": p.subcategoria,
         "precio_publico": p.precio_publico,
-        "presentacion": p.presentacion,
+        "precio_venta": p.precio_publico,
+        "presentacion": presentacion_val,
+        "presentacion_compra": presentacion_val,
         "piezas_por_paquete": p.piezas_por_paquete,
         "precio_paquete": p.precio_paquete,
         "costo_por_pieza": p.costo_por_pieza,
+        "costo_unitario": p.costo_por_pieza,
         "imagen_url": p.imagen_url,
+        "activo": p.activo,
+        "stock": p.piezas_disponibles,
         "piezas_disponibles": p.piezas_disponibles,
         "piezas_apartadas": p.piezas_apartadas,
         "piezas_vendidas": p.piezas_vendidas,
@@ -271,43 +401,68 @@ def _serializar_producto(p: models.Product, incluir_variantes: bool = True) -> d
     return data
 
 
-def _serializar_order_item(it: models.OrderItem) -> dict:
-    return {
+def _serializar_order_item(it: models.OrderItem, ocultar_costos: bool = False) -> dict:
+    base = {
         "id": it.id,
         "order_id": it.order_id,
         "product_id": it.product_id,
         "variant_id": it.variant_id,
         "cantidad": it.cantidad,
         "precio_unitario": it.precio_unitario,
-        "costo_pieza": it.costo_pieza,
         "subtotal": it.subtotal,
-        "costo_subtotal": it.costo_subtotal,
-        "ganancia_bruta": it.ganancia_bruta,
-        "product": _serializar_producto(it.product, incluir_variantes=False) if it.product else None,
-        "variant": _serializar_variante(it.variant) if it.variant else None,
+        "variant": {
+            "id": it.variant.id,
+            "nombre_variante": it.variant.nombre_variante,
+            "color_hex": it.variant.color_hex,
+            "imagen_url": it.variant.imagen_url,
+        } if it.variant else None,
     }
+    if ocultar_costos:
+        base["product"] = (
+            {
+                "id": it.product.id,
+                "nombre": it.product.nombre,
+                "precio_venta": it.product.precio_publico,
+                "imagen_url": it.product.imagen_url,
+            }
+            if it.product
+            else None
+        )
+    else:
+        base["costo_pieza"] = it.costo_pieza
+        base["costo_subtotal"] = it.costo_subtotal
+        base["ganancia_bruta"] = it.ganancia_bruta
+        base["product"] = (
+            _serializar_producto(it.product, incluir_variantes=False) if it.product else None
+        )
+        if it.variant:
+            base["variant"] = _serializar_variante(it.variant)
+    return base
 
 
-def _serializar_orden(o: models.Order) -> dict:
+def _serializar_orden(o: models.Order, ocultar_costos: bool = False) -> dict:
     pagos_ordenados = sorted(o.payments or [], key=lambda p: (p.fecha, p.id), reverse=True)
-    return {
+    data = {
         "id": o.id,
         "customer_id": o.customer_id,
         "fecha_creacion": o.fecha_creacion,
         "fecha_limite": o.fecha_limite,
         "estado": o.estado,
         "total_orden": o.total_orden,
-        "costo_total": o.costo_total,
         "total_pagado": o.total_pagado,
         "saldo_pendiente": o.saldo_pendiente,
         "observaciones": o.observaciones,
+        "fecha_entrega": o.fecha_entrega,
+        "lugar_entrega": o.lugar_entrega,
+        "entrega_por_confirmar": o.entrega_por_confirmar,
+        "origen": o.origen or "POS",
         "customer": {
             "id": o.customer.id,
             "nombre": o.customer.nombre,
             "telefono": o.customer.telefono,
             "notas": o.customer.notas,
         } if o.customer else None,
-        "items": [_serializar_order_item(it) for it in (o.items or [])],
+        "items": [_serializar_order_item(it, ocultar_costos=ocultar_costos) for it in (o.items or [])],
         "payments": [
             {
                 "id": p.id,
@@ -319,6 +474,9 @@ def _serializar_orden(o: models.Order) -> dict:
             for p in pagos_ordenados
         ],
     }
+    if not ocultar_costos:
+        data["costo_total"] = o.costo_total
+    return data
 
 
 def _sincronizar_stock_producto(prod: models.Product, db: Session) -> None:
@@ -332,20 +490,12 @@ def _sincronizar_stock_producto(prod: models.Product, db: Session) -> None:
         prod.piezas_vendidas = sum(v.piezas_vendidas for v in variantes)
 
 
-def _normalizar_nombre(texto: str) -> str:
-    limpio = " ".join(texto.strip().split()).lower()
-    return "".join(
-        ch for ch in unicodedata.normalize("NFD", limpio)
-        if unicodedata.category(ch) != "Mn"
-    )
-
-
 # ==========================================
-# 0. AUTENTICACIÓN Y SEGURIDAD (JWT)
+# 0. AUTENTICACIÓN (ADMIN + CLIENTAS)
 # ==========================================
 
 @app.post("/auth/login", tags=["0. Autenticación"])
-def iniciar_sesion(payload: LoginRequest, db: Session = Depends(get_db)):
+def iniciar_sesion(payload: schemas.LoginRequest, db: Session = Depends(get_db)):
     username_clean = payload.username.strip().lower()
     user = db.query(models.User).filter(
         func.lower(models.User.username) == username_clean
@@ -375,14 +525,908 @@ def obtener_usuario_actual(current_user: models.User = Depends(auth.get_current_
     return auth.serialize_user(current_user)
 
 
+@app.post("/api/auth/cliente/register", tags=["0. Autenticación Clientas"])
+def registrar_cliente(payload: schemas.ClienteRegisterRequest, db: Session = Depends(get_db)):
+    nombre_limpio = " ".join(payload.nombre.strip().split())
+    if len(nombre_limpio) < 2:
+        raise HTTPException(status_code=400, detail="Ingresa tu nombre completo (mínimo 2 caracteres).")
+
+    telefono = payload.telefono.strip()
+
+    # 1. Verificar que el teléfono no tenga ya una cuenta de usuario
+    cuenta_existente = db.query(models.User).filter(models.User.telefono == telefono).first()
+    if cuenta_existente:
+        raise HTTPException(
+            status_code=400,
+            detail="Este número ya tiene una cuenta registrada. Inicia sesión.",
+        )
+
+    # 2. Regla de unificación con customers por teléfono
+    customer = db.query(models.Customer).filter(models.Customer.telefono == telefono).first()
+    if customer:
+        if not customer.nombre or not customer.nombre.strip():
+            customer.nombre = nombre_limpio
+    else:
+        # Evitar choque en BD SQLite si un registro antiguo tenía índice UNIQUE en nombre
+        nombre_para_customer = nombre_limpio
+        homonimo = db.query(models.Customer).filter(
+            func.lower(models.Customer.nombre) == nombre_limpio.lower()
+        ).first()
+        if homonimo:
+            nombre_para_customer = f"{nombre_limpio} ({telefono[-4:]})"
+
+        customer = models.Customer(nombre=nombre_para_customer, telefono=telefono)
+        db.add(customer)
+        db.flush()
+
+    # 3. Crear User con role="cliente"
+    nuevo_user = models.User(
+        nombre=nombre_limpio,
+        username=None,
+        telefono=telefono,
+        password_hash=auth.hash_password(payload.password),
+        rol="cliente",
+        customer_id=customer.id,
+        activo=True,
+    )
+    db.add(nuevo_user)
+    db.commit()
+    db.refresh(nuevo_user)
+
+    token = auth.create_access_token(nuevo_user)
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": auth.serialize_user(nuevo_user),
+    }
+
+
+@app.post("/api/auth/cliente/login", tags=["0. Autenticación Clientas"])
+def login_cliente(payload: schemas.ClienteLoginRequest, db: Session = Depends(get_db)):
+    telefono = payload.telefono.strip()
+    user = db.query(models.User).filter(
+        models.User.telefono == telefono,
+        models.User.rol == "cliente",
+    ).first()
+
+    if not user or not auth.verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Teléfono o contraseña incorrectos.",
+        )
+    if not user.activo:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tu cuenta se encuentra desactivada. Contacta a IsaNox.",
+        )
+
+    token = auth.create_access_token(user)
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": auth.serialize_user(user),
+    }
+
+
+@app.patch("/api/cliente/cambiar-password", tags=["0. Autenticación Clientas"])
+def cambiar_password_cliente(
+    payload: schemas.CambiarPasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_cliente),
+):
+    current_user.password_hash = auth.hash_password(payload.nueva_password)
+    db.commit()
+    return {"mensaje": "Contraseña actualizada correctamente."}
+
+
+@app.get("/api/admin/clientes", tags=["0. Autenticación Clientas"])
+def listar_cuentas_clientes(
+    db: Session = Depends(get_db),
+    _admin: models.User = Depends(auth.require_admin),
+):
+    usuarios = (
+        db.query(models.User)
+        .filter(models.User.rol == "cliente")
+        .order_by(models.User.id.desc())
+        .all()
+    )
+    return [auth.serialize_user(u) for u in usuarios]
+
+
+@app.post(
+    "/api/admin/clientes/{user_id}/reset-password",
+    response_model=schemas.ResetPasswordResponse,
+    tags=["0. Autenticación Clientas"],
+)
+def resetear_password_cliente(
+    user_id: int,
+    db: Session = Depends(get_db),
+    _admin: models.User = Depends(auth.require_admin),
+):
+    user = db.get(models.User, user_id)
+    if not user or user.rol != "cliente":
+        raise HTTPException(status_code=404, detail="Cuenta de clienta no encontrada.")
+
+    password_temporal = auth.generate_temp_password()
+    user.password_hash = auth.hash_password(password_temporal)
+    db.commit()
+
+    texto_wa = (
+        f"\u00a1Hola *{user.nombre}*! \U0001F49C Restablecimos tu acceso a la tienda de *ISANOX Beauty*.\n\n"
+        f"\U0001F4F1 Tel\u00e9fono: {user.telefono}\n"
+        f"\U0001F511 Contrase\u00f1a temporal: *{password_temporal}*\n\n"
+        f"Ya puedes iniciar sesi\u00f3n y cambiarla desde tu perfil cuando gustes \u2728"
+    )
+    wa_url = _construir_whatsapp_url(user.telefono, texto_wa)
+
+    return schemas.ResetPasswordResponse(
+        mensaje="Contraseña temporal generada correctamente.",
+        user_id=user.id,
+        cliente_nombre=user.nombre,
+        cliente_telefono=user.telefono,
+        password_temporal=password_temporal,
+        whatsapp_url=wa_url,
+        whatsapp_texto=texto_wa,
+    )
+
+
 # ==========================================
-# 1. INVENTARIO, FOTOS Y VARIANTES
+# B. CATÁLOGO PÚBLICO (SIN TOKEN / SIN COSTOS)
+# ==========================================
+
+@app.get(
+    "/api/catalogo",
+    response_model=List[schemas.CatalogoProductoOut],
+    tags=["Catálogo Público"],
+)
+def obtener_catalogo_publico(db: Session = Depends(get_db)):
+    productos = (
+        db.query(models.Product)
+        .options(joinedload(models.Product.variants))
+        .filter(models.Product.activo == True)
+        .all()
+    )
+
+    # Orden alfabético A-Z insensible a mayúsculas y acentos
+    productos.sort(key=lambda p: _normalizar_nombre(p.nombre))
+
+    catalogo: List[schemas.CatalogoProductoOut] = []
+    for p in productos:
+        # Excluir comodín histórico interno de precio 0
+        if p.nombre.strip().lower() == "varios / histórico":
+            continue
+
+        variantes_activas = [v for v in (p.variants or []) if v.activo]
+        variantes_out = [
+            schemas.CatalogoVarianteOut(
+                id=v.id,
+                nombre_variante=v.nombre_variante,
+                color_hex=v.color_hex,
+                imagen_url=v.imagen_url,
+                stock=v.piezas_disponibles,
+            )
+            for v in variantes_activas
+        ]
+
+        stock_total = (
+            sum(v.stock for v in variantes_out)
+            if len(variantes_out) > 0
+            else p.piezas_disponibles
+        )
+
+        # Punto 9: Ocultar productos completamente agotados en el catálogo público
+        if stock_total <= 0:
+            continue
+
+        catalogo.append(
+            schemas.CatalogoProductoOut(
+                id=p.id,
+                nombre=p.nombre,
+                descripcion=p.descripcion,
+                categoria=(p.categoria or "General").strip() or "General",
+                subcategoria=p.subcategoria.strip() if p.subcategoria and p.subcategoria.strip() else None,
+                precio_venta=p.precio_publico,
+                imagen_url=p.imagen_url,
+                stock_total=stock_total,
+                variantes=variantes_out,
+            )
+        )
+
+    return catalogo
+
+
+# ==========================================
+# C. APARTADOS DESDE TIENDA WEB (CLIENTA)
+# ==========================================
+
+@app.post("/api/cliente/apartados", tags=["Tienda - Clientas"])
+def crear_apartado_cliente(
+    data: schemas.ApartadoClienteCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_cliente),
+):
+    # Validar disponibilidad sin descontar stock todavía
+    req_por_clave = {}
+    for item in data.items:
+        clave = (item.product_id, item.variant_id)
+        req_por_clave[clave] = req_por_clave.get(clave, 0) + item.cantidad
+
+    productos_map = {}
+    variantes_map = {}
+
+    for (pid, vid), cant_total in req_por_clave.items():
+        prod = productos_map.get(pid)
+        if not prod:
+            prod = (
+                db.query(models.Product)
+                .options(joinedload(models.Product.variants))
+                .filter(models.Product.id == pid, models.Product.activo == True)
+                .first()
+            )
+            if not prod:
+                raise HTTPException(status_code=404, detail=f"Producto ID {pid} no disponible.")
+            productos_map[pid] = prod
+
+        variantes_activas = [v for v in (prod.variants or []) if v.activo]
+        if len(variantes_activas) > 0:
+            if vid is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Selecciona un color o modelo para '{prod.nombre}'.",
+                )
+            var = next((v for v in variantes_activas if v.id == vid), None)
+            if not var:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"El tono/modelo seleccionado no está disponible para '{prod.nombre}'.",
+                )
+            if var.piezas_disponibles < cant_total:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Stock insuficiente para '{prod.nombre} ({var.nombre_variante})'. "
+                        f"Disponibles: {var.piezas_disponibles}."
+                    ),
+                )
+            variantes_map[vid] = var
+        else:
+            if vid is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"El producto '{prod.nombre}' no maneja variantes.",
+                )
+            if prod.piezas_disponibles < cant_total:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Stock insuficiente para '{prod.nombre}'. Disponibles: {prod.piezas_disponibles}.",
+                )
+
+    nueva_orden = models.Order(
+        customer_id=current_user.customer_id,
+        fecha_creacion=date.today(),
+        estado="PENDIENTE_APROBACION",
+        origen="TIENDA_WEB",
+        fecha_entrega=data.fecha_entrega.strip() if data.fecha_entrega else None,
+        lugar_entrega=data.lugar_entrega.strip() if data.lugar_entrega else None,
+        entrega_por_confirmar=data.entrega_por_confirmar,
+        observaciones=data.observaciones.strip() if data.observaciones else None,
+    )
+    db.add(nueva_orden)
+    db.flush()
+
+    total_orden = 0.0
+    costo_total = 0.0
+
+    for item in data.items:
+        prod = productos_map[item.product_id]
+        precio_unit = prod.precio_publico
+        subtotal = round(precio_unit * item.cantidad, 2)
+        costo_sub = round(prod.costo_por_pieza * item.cantidad, 2)
+
+        detalle = models.OrderItem(
+            order_id=nueva_orden.id,
+            product_id=prod.id,
+            variant_id=item.variant_id,
+            cantidad=item.cantidad,
+            precio_unitario=precio_unit,
+            costo_pieza=prod.costo_por_pieza,
+            subtotal=subtotal,
+            costo_subtotal=costo_sub,
+            ganancia_bruta=round(subtotal - costo_sub, 2),
+        )
+        db.add(detalle)
+        total_orden += subtotal
+        costo_total += costo_sub
+
+    nueva_orden.total_orden = round(total_orden, 2)
+    nueva_orden.costo_total = round(costo_total, 2)
+    nueva_orden.total_pagado = 0.0
+    nueva_orden.saldo_pendiente = round(total_orden, 2)
+
+    db.commit()
+    orden_cargada = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.items).joinedload(models.OrderItem.product),
+            joinedload(models.Order.items).joinedload(models.OrderItem.variant),
+            joinedload(models.Order.payments),
+        )
+        .filter(models.Order.id == nueva_orden.id)
+        .first()
+    )
+    return _serializar_orden(orden_cargada, ocultar_costos=True)
+
+
+@app.get("/api/cliente/apartados", tags=["Tienda - Clientas"])
+def listar_apartados_cliente(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_cliente),
+):
+    ordenes = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.items).joinedload(models.OrderItem.product),
+            joinedload(models.Order.items).joinedload(models.OrderItem.variant),
+            joinedload(models.Order.payments),
+        )
+        .filter(models.Order.customer_id == current_user.customer_id)
+        .order_by(models.Order.fecha_creacion.desc(), models.Order.id.desc())
+        .all()
+    )
+    return [_serializar_orden(o, ocultar_costos=True) for o in ordenes]
+
+
+@app.patch("/api/cliente/apartados/{order_id}/entrega", tags=["Tienda - Clientas"])
+def actualizar_entrega_cliente(
+    order_id: int,
+    data: schemas.ApartadoEntregaUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_cliente),
+):
+    orden = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.items).joinedload(models.OrderItem.product),
+            joinedload(models.Order.items).joinedload(models.OrderItem.variant),
+            joinedload(models.Order.payments),
+        )
+        .filter(
+            models.Order.id == order_id,
+            models.Order.customer_id == current_user.customer_id,
+        )
+        .first()
+    )
+    if not orden:
+        raise HTTPException(status_code=404, detail="Apartado no encontrado.")
+
+    if orden.estado not in {"PENDIENTE_APROBACION", "APROBADO", "Pendiente"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No puedes modificar la entrega de un pedido en estado '{orden.estado}'.",
+        )
+
+    orden.fecha_entrega = data.fecha_entrega.strip() if data.fecha_entrega else None
+    orden.lugar_entrega = data.lugar_entrega.strip() if data.lugar_entrega else None
+    orden.entrega_por_confirmar = data.entrega_por_confirmar
+
+    db.commit()
+    db.refresh(orden)
+    return _serializar_orden(orden, ocultar_costos=True)
+
+
+@app.patch("/api/cliente/apartados/{order_id}/cancelar", tags=["Tienda - Clientas"])
+def cancelar_solicitud_cliente(
+    order_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_cliente),
+):
+    orden = (
+        db.query(models.Order)
+        .filter(
+            models.Order.id == order_id,
+            models.Order.customer_id == current_user.customer_id,
+        )
+        .first()
+    )
+    if not orden:
+        raise HTTPException(status_code=404, detail="Apartado no encontrado.")
+
+    if orden.estado != "PENDIENTE_APROBACION":
+        raise HTTPException(
+            status_code=400,
+            detail="Solo puedes cancelar solicitudes pendientes de aprobación. Si ya fue aprobado, contáctanos por WhatsApp.",
+        )
+
+    orden.estado = "CANCELADO"
+    orden.saldo_pendiente = 0.0
+    db.commit()
+    return {
+        "mensaje": "Solicitud de apartado cancelada.",
+        "order_id": orden.id,
+        "estado": orden.estado,
+    }
+
+
+# ==========================================
+# D. APROBACIÓN DE APARTADOS WEB (ADMIN)
+# ==========================================
+
+@app.get("/api/admin/apartados/pendientes", tags=["Admin - Solicitudes Tienda"])
+def obtener_apartados_pendientes_aprobacion(
+    db: Session = Depends(get_db),
+    _admin: models.User = Depends(auth.require_admin),
+):
+    ordenes = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.items).joinedload(models.OrderItem.product),
+            joinedload(models.Order.items).joinedload(models.OrderItem.variant),
+        )
+        .filter(models.Order.estado == "PENDIENTE_APROBACION")
+        .order_by(models.Order.id.desc())
+        .all()
+    )
+
+    resultado = []
+    for o in ordenes:
+        items_detalle = []
+        todo_con_stock = True
+        for it in o.items:
+            if it.variant:
+                stock_actual = it.variant.piezas_disponibles
+            elif it.product:
+                stock_actual = it.product.piezas_disponibles
+            else:
+                stock_actual = 0
+
+            alcanza = stock_actual >= it.cantidad
+            if not alcanza:
+                todo_con_stock = False
+
+            items_detalle.append({
+                "id": it.id,
+                "product_id": it.product_id,
+                "producto_nombre": it.product.nombre if it.product else f"Producto #{it.product_id}",
+                "imagen_url": it.product.imagen_url if it.product else None,
+                "variant_id": it.variant_id,
+                "nombre_variante": it.variant.nombre_variante if it.variant else None,
+                "color_hex": it.variant.color_hex if it.variant else None,
+                "cantidad": it.cantidad,
+                "precio_unitario": it.precio_unitario,
+                "subtotal": it.subtotal,
+                "stock_actual": stock_actual,
+                "stock_suficiente": alcanza,
+            })
+
+        resultado.append({
+            "id": o.id,
+            "fecha_creacion": o.fecha_creacion,
+            "estado": o.estado,
+            "origen": o.origen,
+            "total_orden": o.total_orden,
+            "fecha_entrega": o.fecha_entrega,
+            "lugar_entrega": o.lugar_entrega,
+            "entrega_por_confirmar": o.entrega_por_confirmar,
+            "observaciones": o.observaciones,
+            "todo_con_stock": todo_con_stock,
+            "cliente": {
+                "id": o.customer.id,
+                "nombre": o.customer.nombre,
+                "telefono": o.customer.telefono,
+            } if o.customer else None,
+            "items": items_detalle,
+        })
+
+    return resultado
+
+
+@app.patch("/api/admin/apartados/{order_id}", tags=["Admin - Solicitudes Tienda"])
+def editar_apartado_pendiente_web(
+    order_id: int,
+    payload: schemas.ApartadoPendienteAdminUpdate,
+    db: Session = Depends(get_db),
+    _admin: models.User = Depends(auth.require_admin),
+):
+    """Permite al admin ajustar tonos/cantidades o quitar productos agotados antes de aprobar."""
+    orden = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.items),
+        )
+        .filter(models.Order.id == order_id)
+        .first()
+    )
+    if not orden:
+        raise HTTPException(status_code=404, detail="Apartado no encontrado.")
+    if orden.estado != "PENDIENTE_APROBACION":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Solo se pueden editar solicitudes pendientes de aprobación (estado actual: {orden.estado}).",
+        )
+
+    # Validar productos/variantes y consolidar duplicados (product_id, variant_id)
+    consolidados = {}
+    orden_claves = []
+    for it in payload.items:
+        clave = (it.product_id, it.variant_id)
+        if clave not in consolidados:
+            consolidados[clave] = 0
+            orden_claves.append(clave)
+        consolidados[clave] += it.cantidad
+
+    nuevos_items = []
+    total_orden = 0.0
+    costo_total = 0.0
+
+    for pid, vid in orden_claves:
+        cant = consolidados[(pid, vid)]
+        prod = (
+            db.query(models.Product)
+            .options(joinedload(models.Product.variants))
+            .filter(models.Product.id == pid)
+            .first()
+        )
+        if not prod:
+            raise HTTPException(status_code=404, detail=f"Producto ID {pid} no encontrado.")
+
+        variantes_activas = [v for v in prod.variants if v.activo]
+        if variantes_activas:
+            if vid is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Debes seleccionar un tono o variante para '{prod.nombre}'.",
+                )
+            var = next((v for v in prod.variants if v.id == vid), None)
+            if not var:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"La variante ID {vid} no pertenece a '{prod.nombre}'.",
+                )
+        elif vid is not None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"El producto '{prod.nombre}' no maneja variantes.",
+            )
+
+        precio_unit = float(prod.precio_publico or 0.0)
+        costo_unit = float(prod.costo_por_pieza or 0.0)
+        subtotal = round(precio_unit * cant, 2)
+        costo_sub = round(costo_unit * cant, 2)
+
+        nuevos_items.append(
+            models.OrderItem(
+                order_id=orden.id,
+                product_id=prod.id,
+                variant_id=vid,
+                cantidad=cant,
+                precio_unitario=precio_unit,
+                costo_pieza=costo_unit,
+                subtotal=subtotal,
+                costo_subtotal=costo_sub,
+                ganancia_bruta=round(subtotal - costo_sub, 2),
+            )
+        )
+        total_orden += subtotal
+        costo_total += costo_sub
+
+    # Reemplazar items de la solicitud pendiente (aún no toca stock)
+    for item_viejo in list(orden.items):
+        db.delete(item_viejo)
+    db.flush()
+
+    for nuevo_it in nuevos_items:
+        db.add(nuevo_it)
+
+    orden.total_orden = round(total_orden, 2)
+    orden.costo_total = round(costo_total, 2)
+    orden.saldo_pendiente = round(max(0.0, orden.total_orden - (orden.total_pagado or 0.0)), 2)
+
+    if payload.entrega_por_confirmar is not None:
+        orden.entrega_por_confirmar = payload.entrega_por_confirmar
+        if payload.entrega_por_confirmar:
+            orden.fecha_entrega = None
+            orden.lugar_entrega = None
+        else:
+            orden.fecha_entrega = payload.fecha_entrega.strip() if payload.fecha_entrega else None
+            orden.lugar_entrega = payload.lugar_entrega.strip() if payload.lugar_entrega else None
+    else:
+        if payload.fecha_entrega is not None:
+            orden.fecha_entrega = payload.fecha_entrega.strip() or None
+        if payload.lugar_entrega is not None:
+            orden.lugar_entrega = payload.lugar_entrega.strip() or None
+
+    if payload.observaciones is not None:
+        orden.observaciones = payload.observaciones.strip() or None
+
+    db.commit()
+
+    orden_actualizada = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.items).joinedload(models.OrderItem.product),
+            joinedload(models.Order.items).joinedload(models.OrderItem.variant),
+        )
+        .filter(models.Order.id == orden.id)
+        .first()
+    )
+
+    items_detalle = []
+    todo_con_stock = True
+    for it in orden_actualizada.items:
+        if it.variant_id is not None and it.variant:
+            stock_actual = it.variant.piezas_disponibles
+        elif it.product:
+            stock_actual = it.product.piezas_disponibles
+        else:
+            stock_actual = 0
+        alcanza = stock_actual >= it.cantidad
+        if not alcanza:
+            todo_con_stock = False
+        items_detalle.append({
+            "id": it.id,
+            "product_id": it.product_id,
+            "producto_nombre": it.product.nombre if it.product else f"Producto #{it.product_id}",
+            "imagen_url": it.product.imagen_url if it.product else None,
+            "variant_id": it.variant_id,
+            "nombre_variante": it.variant.nombre_variante if it.variant else None,
+            "color_hex": it.variant.color_hex if it.variant else None,
+            "cantidad": it.cantidad,
+            "precio_unitario": it.precio_unitario,
+            "subtotal": it.subtotal,
+            "stock_actual": stock_actual,
+            "stock_suficiente": alcanza,
+        })
+
+    return {
+        "id": orden_actualizada.id,
+        "fecha_creacion": orden_actualizada.fecha_creacion,
+        "estado": orden_actualizada.estado,
+        "origen": orden_actualizada.origen,
+        "total_orden": orden_actualizada.total_orden,
+        "fecha_entrega": orden_actualizada.fecha_entrega,
+        "lugar_entrega": orden_actualizada.lugar_entrega,
+        "entrega_por_confirmar": orden_actualizada.entrega_por_confirmar,
+        "observaciones": orden_actualizada.observaciones,
+        "todo_con_stock": todo_con_stock,
+        "cliente": {
+            "id": orden_actualizada.customer.id,
+            "nombre": orden_actualizada.customer.nombre,
+            "telefono": orden_actualizada.customer.telefono,
+        } if orden_actualizada.customer else None,
+        "items": items_detalle,
+    }
+
+
+@app.post(
+    "/api/admin/apartados/{order_id}/aprobar",
+    response_model=schemas.AprobarApartadoResponse,
+    tags=["Admin - Solicitudes Tienda"],
+)
+def aprobar_apartado_web(
+    order_id: int,
+    db: Session = Depends(get_db),
+    _admin: models.User = Depends(auth.require_admin),
+):
+    orden = (
+        db.query(models.Order)
+        .options(
+            joinedload(models.Order.customer),
+            joinedload(models.Order.items).joinedload(models.OrderItem.product),
+            joinedload(models.Order.items).joinedload(models.OrderItem.variant),
+        )
+        .filter(models.Order.id == order_id)
+        .first()
+    )
+    if not orden:
+        raise HTTPException(status_code=404, detail="Apartado no encontrado.")
+    if orden.estado != "PENDIENTE_APROBACION":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Este pedido no está pendiente de aprobación (estado actual: {orden.estado}).",
+        )
+
+    # 1. Validación estricta de stock acumulado antes de descontar
+    req_por_clave = {}
+    for it in orden.items:
+        clave = (it.product_id, it.variant_id)
+        req_por_clave[clave] = req_por_clave.get(clave, 0) + it.cantidad
+
+    productos_a_sincronizar = set()
+    for (pid, vid), cant_req in req_por_clave.items():
+        prod = db.get(models.Product, pid)
+        if not prod:
+            raise HTTPException(status_code=404, detail=f"Producto ID {pid} ya no existe.")
+        if vid is not None:
+            var = db.get(models.ProductVariant, vid)
+            if not var:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"La variante ID {vid} de '{prod.nombre}' ya no existe.",
+                )
+            if var.piezas_disponibles < cant_req:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Stock insuficiente para '{prod.nombre} ({var.nombre_variante})'. "
+                        f"Solicitado: {cant_req}, disponible actual: {var.piezas_disponibles}."
+                    ),
+                )
+        else:
+            if prod.piezas_disponibles < cant_req:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Stock insuficiente para '{prod.nombre}'. "
+                        f"Solicitado: {cant_req}, disponible actual: {prod.piezas_disponibles}."
+                    ),
+                )
+
+    # 2. Descontar stock en la misma transacción atómica
+    for it in orden.items:
+        if it.variant_id is not None:
+            var = db.get(models.ProductVariant, it.variant_id)
+            var.piezas_disponibles -= it.cantidad
+            var.piezas_apartadas += it.cantidad
+            productos_a_sincronizar.add(it.product_id)
+        else:
+            prod = db.get(models.Product, it.product_id)
+            prod.piezas_disponibles -= it.cantidad
+            prod.piezas_apartadas += it.cantidad
+
+    orden.estado = "APROBADO"
+    db.flush()
+
+    for pid in productos_a_sincronizar:
+        prod = db.get(models.Product, pid)
+        if prod:
+            _sincronizar_stock_producto(prod, db)
+
+    db.commit()
+    db.refresh(orden)
+
+    # 3. Construir mensaje y enlace de WhatsApp
+    cliente_nombre = orden.customer.nombre if orden.customer else "Clienta"
+    cliente_tel = orden.customer.telefono if orden.customer else None
+
+    lineas_items = []
+    for it in orden.items:
+        nom_prod = it.product.nombre if it.product else f"Producto #{it.product_id}"
+        if it.variant:
+            nom_prod = f"{nom_prod} (Tono/Color: {it.variant.nombre_variante})"
+        lineas_items.append(f"\u2022 {it.cantidad}x {nom_prod} - ${it.subtotal:.2f}")
+
+    if orden.entrega_por_confirmar or (not orden.fecha_entrega and not orden.lugar_entrega):
+        texto_entrega = (
+            "\U0001F4CD *Entrega:* Por confirmar "
+            "(av\u00edsanos qu\u00e9 d\u00eda y punto de entrega te queda mejor)."
+        )
+    else:
+        partes_ent = []
+        if orden.fecha_entrega:
+            partes_ent.append(f"\U0001F4C5 Fecha: {orden.fecha_entrega}")
+        if orden.lugar_entrega:
+            partes_ent.append(f"\U0001F4CD Lugar: {orden.lugar_entrega}")
+        texto_entrega = " \u00b7 ".join(partes_ent)
+
+    whatsapp_texto = (
+        f"\u00a1Hola *{cliente_nombre}*! \U0001F49C\u2728\n\n"
+        f"Tu apartado *#{orden.id}* en *ISANOX Beauty* ha sido *APROBADO* "
+        f"y tus productos ya est\u00e1n apartados para ti \U0001F6CD\uFE0F\n\n"
+        + "\n".join(lineas_items)
+        + f"\n\n\U0001F4B0 *Total:* ${orden.total_orden:.2f}\n"
+        + f"{texto_entrega}\n\n"
+        + "\u00a1Gracias por tu preferencia en *ISANOX Beauty*! \U0001F49C"
+    )
+    whatsapp_url = _construir_whatsapp_url(cliente_tel, whatsapp_texto)
+
+    return schemas.AprobarApartadoResponse(
+        mensaje="Apartado aprobado y stock descontado correctamente.",
+        order_id=orden.id,
+        estado=orden.estado,
+        cliente_nombre=cliente_nombre,
+        cliente_telefono=cliente_tel,
+        whatsapp_url=whatsapp_url,
+        whatsapp_texto=whatsapp_texto,
+    )
+
+
+@app.post("/api/admin/apartados/{order_id}/rechazar", tags=["Admin - Solicitudes Tienda"])
+def rechazar_apartado_web(
+    order_id: int,
+    payload: Optional[schemas.RechazarApartadoRequest] = None,
+    db: Session = Depends(get_db),
+    _admin: models.User = Depends(auth.require_admin),
+):
+    orden = db.get(models.Order, order_id)
+    if not orden:
+        raise HTTPException(status_code=404, detail="Apartado no encontrado.")
+    if orden.estado != "PENDIENTE_APROBACION":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Solo se pueden rechazar solicitudes pendientes de aprobación (estado actual: {orden.estado}).",
+        )
+
+    orden.estado = "CANCELADO"
+    orden.saldo_pendiente = 0.0
+    if payload and payload.motivo and payload.motivo.strip():
+        motivo_txt = f"Rechazado: {payload.motivo.strip()}"
+        orden.observaciones = (
+            f"{orden.observaciones} | {motivo_txt}" if orden.observaciones else motivo_txt
+        )
+
+    db.commit()
+    return {
+        "mensaje": "Solicitud rechazada y marcada como cancelada (sin alterar inventario).",
+        "order_id": orden.id,
+        "estado": orden.estado,
+    }
+
+
+@app.post("/api/admin/apartados/{order_id}/entregar", tags=["Admin - Solicitudes Tienda"])
+def marcar_apartado_entregado(
+    order_id: int,
+    db: Session = Depends(get_db),
+    _admin: models.User = Depends(auth.require_admin),
+):
+    orden = (
+        db.query(models.Order)
+        .options(joinedload(models.Order.items))
+        .filter(models.Order.id == order_id)
+        .first()
+    )
+    if not orden:
+        raise HTTPException(status_code=404, detail="Apartado no encontrado.")
+    if orden.estado in ESTADOS_CANCELADOS or orden.estado == "PENDIENTE_APROBACION":
+        raise HTTPException(
+            status_code=400,
+            detail=f"No se puede marcar como entregado un pedido en estado '{orden.estado}'.",
+        )
+
+    # Si aún tenía stock en apartadas (ej. APROBADO o Pendiente), pasarlo a vendidas
+    if orden.estado in ESTADOS_ACTIVOS_CON_STOCK:
+        productos_a_sincronizar = set()
+        for item in orden.items:
+            if item.variant_id is not None:
+                var = db.get(models.ProductVariant, item.variant_id)
+                if var:
+                    var.piezas_apartadas = max(0, var.piezas_apartadas - item.cantidad)
+                    var.piezas_vendidas += item.cantidad
+                    productos_a_sincronizar.add(item.product_id)
+            else:
+                prod = db.get(models.Product, item.product_id)
+                if prod:
+                    prod.piezas_apartadas = max(0, prod.piezas_apartadas - item.cantidad)
+                    prod.piezas_vendidas += item.cantidad
+        db.flush()
+        for pid in productos_a_sincronizar:
+            prod = db.get(models.Product, pid)
+            if prod:
+                _sincronizar_stock_producto(prod, db)
+
+    orden.estado = "ENTREGADO"
+    db.commit()
+    db.refresh(orden)
+    return {
+        "mensaje": "Pedido marcado como ENTREGADO.",
+        "order_id": orden.id,
+        "estado": orden.estado,
+    }
+
+
+# ==========================================
+# 1. INVENTARIO, FOTOS Y VARIANTES (ADMIN)
 # ==========================================
 
 @app.get("/productos", tags=["1. Inventario"])
 def obtener_inventario(
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     productos = db.query(models.Product).options(
         joinedload(models.Product.variants)
@@ -406,9 +1450,9 @@ def obtener_inventario(
 
 @app.post("/productos", tags=["1. Inventario"])
 def crear_producto(
-    item: ProductCreate,
+    item: schemas.ProductCreate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     nombre_limpio = item.nombre.strip()
     if not nombre_limpio:
@@ -428,13 +1472,33 @@ def crear_producto(
         if item.piezas_por_paquete > 0
         else 0.0
     )
+    presentacion_final = (
+        item.presentacion_compra.strip()
+        if item.presentacion_compra and item.presentacion_compra.strip()
+        else (item.presentacion.strip() if item.presentacion and item.presentacion.strip() else "Paquete completo")
+    )
+    categoria_final = (
+        item.categoria.strip()
+        if item.categoria and item.categoria.strip()
+        else "General"
+    )
+    subcategoria_final = (
+        item.subcategoria.strip()
+        if item.subcategoria and item.subcategoria.strip()
+        else None
+    )
     nuevo = models.Product(
         nombre=nombre_limpio,
+        descripcion=item.descripcion.strip() if item.descripcion else None,
+        categoria=categoria_final,
+        subcategoria=subcategoria_final,
         precio_publico=item.precio_publico,
-        presentacion=item.presentacion,
+        presentacion=presentacion_final,
+        presentacion_compra=presentacion_final,
         piezas_por_paquete=item.piezas_por_paquete,
         precio_paquete=item.precio_paquete,
         costo_por_pieza=costo_unitario,
+        activo=item.activo,
         piezas_disponibles=item.piezas_disponibles,
         piezas_vendidas=item.piezas_vendidas,
     )
@@ -463,7 +1527,9 @@ def crear_producto(
                 models.ProductVariant(
                     product_id=nuevo.id,
                     nombre_variante=v_nom,
+                    color_hex=v.color_hex,
                     imagen_url=v.imagen_url,
+                    activo=v.activo,
                     piezas_disponibles=v.piezas_disponibles,
                 )
             )
@@ -480,9 +1546,9 @@ def crear_producto(
 @app.patch("/productos/{product_id}", tags=["1. Inventario"])
 def actualizar_producto(
     product_id: int,
-    data: ProductUpdate,
+    data: schemas.ProductUpdate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     prod = db.query(models.Product).options(
         joinedload(models.Product.variants)
@@ -505,8 +1571,22 @@ def actualizar_producto(
             )
         prod.nombre = nombre_limpio
 
-    if data.presentacion is not None:
-        prod.presentacion = data.presentacion.strip()
+    if data.descripcion is not None:
+        prod.descripcion = data.descripcion.strip() or None
+    if data.categoria is not None:
+        prod.categoria = data.categoria.strip() or "General"
+    if data.subcategoria is not None:
+        prod.subcategoria = data.subcategoria.strip() or None
+    if data.activo is not None:
+        prod.activo = data.activo
+    if data.presentacion_compra is not None:
+        pres = data.presentacion_compra.strip()
+        prod.presentacion_compra = pres
+        prod.presentacion = pres
+    elif data.presentacion is not None:
+        pres = data.presentacion.strip()
+        prod.presentacion = pres
+        prod.presentacion_compra = pres
     if data.precio_publico is not None:
         if data.precio_publico < 0:
             raise HTTPException(status_code=400, detail="El precio al público no puede ser negativo")
@@ -522,11 +1602,9 @@ def actualizar_producto(
     if data.piezas_disponibles is not None:
         if data.piezas_disponibles < 0:
             raise HTTPException(status_code=400, detail="Las piezas disponibles no pueden ser negativas")
-        # Solo editar stock directo si el producto no tiene variantes
         if len(prod.variants) == 0:
             prod.piezas_disponibles = data.piezas_disponibles
 
-    # Recalcular costo_por_pieza automáticamente
     prod.costo_por_pieza = (
         round(prod.precio_paquete / prod.piezas_por_paquete, 4)
         if prod.piezas_por_paquete > 0
@@ -547,7 +1625,7 @@ def subir_imagen_producto(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     prod = db.query(models.Product).options(
         joinedload(models.Product.variants)
@@ -570,7 +1648,6 @@ def subir_imagen_producto(
 
     os.makedirs(PRODUCTS_UPLOADS_DIR, exist_ok=True)
 
-    # Limpiar imagen previa si existía en uploads/products
     if prod.imagen_url and prod.imagen_url.startswith("/uploads/products/"):
         old_file = PRODUCTS_UPLOADS_DIR / Path(prod.imagen_url).name
         if old_file.is_file():
@@ -599,9 +1676,9 @@ def subir_imagen_producto(
 @app.post("/productos/{product_id}/variantes", tags=["1. Inventario"])
 def crear_variante(
     product_id: int,
-    data: VariantCreate,
+    data: schemas.VariantCreate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     prod = db.query(models.Product).options(
         joinedload(models.Product.variants)
@@ -625,7 +1702,9 @@ def crear_variante(
     variante = models.ProductVariant(
         product_id=prod.id,
         nombre_variante=nombre_limpio,
+        color_hex=data.color_hex,
         imagen_url=data.imagen_url,
+        activo=data.activo,
         piezas_disponibles=data.piezas_disponibles,
     )
     db.add(variante)
@@ -639,9 +1718,9 @@ def crear_variante(
 @app.patch("/variantes/{variant_id}", tags=["1. Inventario"])
 def actualizar_variante(
     variant_id: int,
-    data: VariantUpdate,
+    data: schemas.VariantUpdate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     variante = db.get(models.ProductVariant, variant_id)
     if not variante:
@@ -671,8 +1750,12 @@ def actualizar_variante(
             raise HTTPException(status_code=400, detail="Las piezas disponibles no pueden ser negativas")
         variante.piezas_disponibles = data.piezas_disponibles
 
+    if data.color_hex is not None:
+        variante.color_hex = data.color_hex.strip() or None
     if data.imagen_url is not None:
         variante.imagen_url = data.imagen_url
+    if data.activo is not None:
+        variante.activo = data.activo
 
     db.flush()
     _sincronizar_stock_producto(prod, db)
@@ -685,7 +1768,7 @@ def actualizar_variante(
 def eliminar_variante(
     variant_id: int,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     variante = db.get(models.ProductVariant, variant_id)
     if not variante:
@@ -717,14 +1800,14 @@ def eliminar_variante(
 
 
 # ==========================================
-# 2. APARTADOS Y VENTAS DIRECTAS
+# 2. APARTADOS Y VENTAS DIRECTAS (POS ADMIN)
 # ==========================================
 
 @app.get("/clientas-pedidos", tags=["2. Apartados y Ventas"])
 def obtener_clientas_con_pedidos(
     solo_pendientes: bool = False,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     clientas = db.query(models.Customer).options(
         joinedload(models.Customer.orders)
@@ -746,21 +1829,25 @@ def obtener_clientas_con_pedidos(
         )
 
         saldo_pendiente_total = round(
-            sum(o.saldo_pendiente for o in pedidos_ordenados if o.estado == models.OrderStatus.PENDIENTE),
+            sum(o.saldo_pendiente for o in pedidos_ordenados if o.estado in ESTADOS_ACTIVOS_CON_STOCK),
             2,
         )
         total_historico_comprado = round(
-            sum(o.total_orden for o in pedidos_ordenados if o.estado != models.OrderStatus.CANCELADO),
+            sum(
+                o.total_orden
+                for o in pedidos_ordenados
+                if o.estado not in ESTADOS_CANCELADOS and o.estado != "PENDIENTE_APROBACION"
+            ),
             2,
         )
         pedidos_pendientes_count = sum(
-            1 for o in pedidos_ordenados if o.estado == models.OrderStatus.PENDIENTE
+            1 for o in pedidos_ordenados if o.estado in ESTADOS_ACTIVOS_CON_STOCK
         )
         pedidos_liquidados_count = sum(
-            1 for o in pedidos_ordenados if o.estado == models.OrderStatus.LIQUIDADO
+            1 for o in pedidos_ordenados if o.estado in ESTADOS_FINALIZADOS
         )
         pedidos_cancelados_count = sum(
-            1 for o in pedidos_ordenados if o.estado == models.OrderStatus.CANCELADO
+            1 for o in pedidos_ordenados if o.estado in ESTADOS_CANCELADOS
         )
 
         if solo_pendientes and saldo_pendiente_total <= 0:
@@ -790,9 +1877,9 @@ def obtener_clientas_con_pedidos(
 
 @app.get("/apartados", tags=["2. Apartados y Ventas"])
 def obtener_apartados(
-    estado: Optional[models.OrderStatus] = None,
+    estado: Optional[str] = None,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     query = db.query(models.Order).options(
         joinedload(models.Order.customer),
@@ -806,7 +1893,7 @@ def obtener_apartados(
     return [_serializar_orden(o) for o in ordenes]
 
 
-def _validar_items_y_stock(items: List[OrderItemInput], db: Session):
+def _validar_items_y_stock(items: List[schemas.OrderItemInput], db: Session):
     """Valida existencia de producto/variante y stock acumulado antes de descontar."""
     if not items:
         raise HTTPException(status_code=400, detail="Debes incluir al menos un producto")
@@ -867,39 +1954,51 @@ def _validar_items_y_stock(items: List[OrderItemInput], db: Session):
 
 @app.post("/apartados", tags=["2. Apartados y Ventas"])
 def crear_apartado_o_venta(
-    data: OrderCreate,
+    data: schemas.OrderCreate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
-    # 1. Homologación automática: normalizar nombre (espacios, mayúsculas y acentos)
     nombre_limpio = " ".join(data.cliente_nombre.strip().split())
     if not nombre_limpio:
         raise HTTPException(status_code=400, detail="El nombre de la clienta es obligatorio")
 
     productos_map, variantes_map = _validar_items_y_stock(data.items, db)
 
-    nombre_norm = _normalizar_nombre(nombre_limpio)
-    clientas_existentes = db.query(models.Customer).all()
-    clienta = next(
-        (c for c in clientas_existentes if _normalizar_nombre(c.nombre) == nombre_norm),
-        None,
-    )
+    tel_limpio = _limpiar_telefono_mx(data.telefono)
+    clienta = None
+    if tel_limpio:
+        clienta = db.query(models.Customer).filter(models.Customer.telefono == tel_limpio).first()
 
     if not clienta:
-        clienta = models.Customer(
-            nombre=nombre_limpio,
-            telefono=data.telefono.strip() if data.telefono else None,
+        nombre_norm = _normalizar_nombre(nombre_limpio)
+        clientas_existentes = db.query(models.Customer).all()
+        clienta = next(
+            (c for c in clientas_existentes if _normalizar_nombre(c.nombre) == nombre_norm),
+            None,
         )
+
+    if not clienta:
+        clienta = models.Customer(nombre=nombre_limpio, telefono=tel_limpio)
         db.add(clienta)
         db.flush()
-    elif data.telefono and data.telefono.strip() and not clienta.telefono:
-        clienta.telefono = data.telefono.strip()
+    elif tel_limpio and not clienta.telefono:
+        otro_con_tel = db.query(models.Customer).filter(
+            models.Customer.telefono == tel_limpio,
+            models.Customer.id != clienta.id,
+        ).first()
+        if not otro_con_tel:
+            clienta.telefono = tel_limpio
 
     fecha_op = data.fecha_creacion or date.today()
     nueva_orden = models.Order(
         customer_id=clienta.id,
         fecha_creacion=fecha_op,
         fecha_limite=data.fecha_limite,
+        fecha_entrega=data.fecha_entrega,
+        lugar_entrega=data.lugar_entrega,
+        entrega_por_confirmar=data.entrega_por_confirmar,
+        origen="POS",
+        estado="Pendiente",
         observaciones=data.observaciones,
     )
     db.add(nueva_orden)
@@ -909,7 +2008,6 @@ def crear_apartado_o_venta(
     costo_total = 0.0
     productos_a_sincronizar = set()
 
-    # 2. Procesar cada producto/variante y apartar stock
     for item in data.items:
         prod = productos_map[item.product_id]
         precio_unit = item.precio_unitario if item.precio_unitario is not None else prod.precio_publico
@@ -945,7 +2043,6 @@ def crear_apartado_o_venta(
     nueva_orden.total_pagado = round(data.anticipo, 2)
     nueva_orden.saldo_pendiente = round(total_orden - data.anticipo, 2)
 
-    # 3. Si dejó anticipo o pagó todo de contado, registrar el pago
     if data.anticipo > 0:
         pago = models.Payment(
             order_id=nueva_orden.id,
@@ -955,9 +2052,8 @@ def crear_apartado_o_venta(
         )
         db.add(pago)
 
-    # 4. Si se liquidó desde el inicio, pasar de apartado a vendido definitivo
     if nueva_orden.saldo_pendiente <= 0:
-        nueva_orden.estado = models.OrderStatus.LIQUIDADO
+        nueva_orden.estado = "Liquidado"
         nueva_orden.saldo_pendiente = 0.0
         for item in data.items:
             if item.variant_id is not None:
@@ -987,17 +2083,17 @@ def crear_apartado_o_venta(
 @app.post("/apartados/{order_id}/abonos", tags=["2. Apartados y Ventas"])
 def registrar_abono(
     order_id: int,
-    abono: PaymentCreate,
+    abono: schemas.PaymentCreate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     orden = db.query(models.Order).options(
         joinedload(models.Order.items)
     ).filter(models.Order.id == order_id).first()
     if not orden:
         raise HTTPException(status_code=404, detail="Apartado no encontrado")
-    if orden.estado != models.OrderStatus.PENDIENTE:
-        raise HTTPException(status_code=400, detail=f"El pedido ya está {orden.estado}")
+    if orden.estado not in ESTADOS_ACTIVOS_CON_STOCK:
+        raise HTTPException(status_code=400, detail=f"El pedido está en estado '{orden.estado}' y no admite abonos")
 
     nuevo_pago = models.Payment(
         order_id=orden.id,
@@ -1010,9 +2106,8 @@ def registrar_abono(
     orden.total_pagado = round(orden.total_pagado + abono.monto, 2)
     orden.saldo_pendiente = round(max(0.0, orden.total_orden - orden.total_pagado), 2)
 
-    # Si ya terminó de pagar, pasa el stock apartado a piezas vendidas
     if orden.saldo_pendiente == 0:
-        orden.estado = models.OrderStatus.LIQUIDADO
+        orden.estado = "Liquidado"
         productos_a_sincronizar = set()
         for item in orden.items:
             if item.variant_id is not None:
@@ -1044,19 +2139,19 @@ def registrar_abono(
 @app.post("/apartados/{order_id}/items", tags=["2. Apartados y Ventas"])
 def agregar_productos_apartado(
     order_id: int,
-    data: OrderAddItems,
+    data: schemas.OrderAddItems,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     orden = db.query(models.Order).options(
         joinedload(models.Order.items)
     ).filter(models.Order.id == order_id).first()
     if not orden:
         raise HTTPException(status_code=404, detail="Apartado no encontrado")
-    if orden.estado != models.OrderStatus.PENDIENTE:
+    if orden.estado not in ESTADOS_ACTIVOS_CON_STOCK:
         raise HTTPException(
             status_code=400,
-            detail=f"Solo se pueden agregar productos a apartados pendientes (estado actual: {orden.estado.value})",
+            detail=f"Solo se pueden agregar productos a apartados pendientes o aprobados (estado actual: {orden.estado})",
         )
 
     productos_map, variantes_map = _validar_items_y_stock(data.items, db)
@@ -1136,20 +2231,31 @@ def agregar_productos_apartado(
 def cancelar_apartado(
     order_id: int,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     orden = db.query(models.Order).options(
         joinedload(models.Order.items)
     ).filter(models.Order.id == order_id).first()
     if not orden:
         raise HTTPException(status_code=404, detail="Apartado no encontrado")
-    if orden.estado != models.OrderStatus.PENDIENTE:
+
+    if orden.estado == "PENDIENTE_APROBACION":
+        orden.estado = "CANCELADO"
+        orden.saldo_pendiente = 0.0
+        db.commit()
+        return {
+            "mensaje": "Solicitud pendiente cancelada (no tenía stock descontado)",
+            "order_id": orden.id,
+            "estado": orden.estado,
+        }
+
+    if orden.estado not in ESTADOS_ACTIVOS_CON_STOCK:
         raise HTTPException(
             status_code=400,
-            detail=f"Solo se pueden cancelar apartados pendientes (estado actual: {orden.estado.value})",
+            detail=f"Solo se pueden cancelar apartados pendientes o aprobados (estado actual: {orden.estado})",
         )
 
-    orden.estado = models.OrderStatus.CANCELADO
+    orden.estado = "CANCELADO" if orden.origen == "TIENDA_WEB" else "Cancelado"
     orden.saldo_pendiente = 0.0
 
     productos_a_sincronizar = set()
@@ -1182,11 +2288,10 @@ def cancelar_apartado(
 
 
 # ==========================================
-# 3. GASTOS Y MATERIA PRIMA
+# 3. GASTOS Y MATERIA PRIMA (ADMIN)
 # ==========================================
 
 def _obtener_montos_gasto(g: models.Expense) -> tuple[float, float]:
-    """Devuelve (monto_ventas, monto_aportacion_personal) con compatibilidad histórica."""
     mv = float(g.monto_ventas or 0.0)
     mp = float(g.monto_aportacion_personal or 0.0)
     total = float(g.costo_total or 0.0)
@@ -1286,9 +2391,9 @@ def _calcular_resumen_gastos(gastos: List[models.Expense], db: Session) -> dict:
 
 @app.post("/gastos", tags=["3. Gastos y Materia Prima"])
 def registrar_gasto(
-    gasto: ExpenseCreate,
+    gasto: schemas.ExpenseCreate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     concepto_limpio = gasto.concepto.strip()
     if not concepto_limpio:
@@ -1320,7 +2425,7 @@ def registrar_gasto(
 @app.get("/gastos/resumen", tags=["3. Gastos y Materia Prima"])
 def obtener_resumen_gastos(
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     gastos = db.query(models.Expense).all()
     return _calcular_resumen_gastos(gastos, db)
@@ -1329,7 +2434,7 @@ def obtener_resumen_gastos(
 @app.get("/gastos", tags=["3. Gastos y Materia Prima"])
 def obtener_gastos(
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     gastos = db.query(models.Expense).order_by(
         models.Expense.fecha.desc(),
@@ -1344,9 +2449,9 @@ def obtener_gastos(
 @app.patch("/gastos/{expense_id}", tags=["3. Gastos y Materia Prima"])
 def actualizar_gasto(
     expense_id: int,
-    data: ExpenseUpdate,
+    data: schemas.ExpenseUpdate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     gasto = db.get(models.Expense, expense_id)
     if not gasto:
@@ -1401,7 +2506,7 @@ def actualizar_gasto(
 def eliminar_gasto(
     expense_id: int,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     gasto = db.get(models.Expense, expense_id)
     if not gasto:
@@ -1412,7 +2517,7 @@ def eliminar_gasto(
 
 
 # ==========================================
-# 4. CORTE SEMANAL AUTOMÁTICO Y ALCANCÍA
+# 4. CORTE SEMANAL AUTOMÁTICO Y ALCANCÍA (ADMIN)
 # ==========================================
 
 def _calcular_datos_corte(
@@ -1427,7 +2532,6 @@ def _calcular_datos_corte(
     if inicio_semana > fin_semana:
         raise HTTPException(status_code=400, detail="La fecha de inicio no puede ser posterior a la fecha de fin")
 
-    # 1. Sumar todos los cobros recibidos en ese rango de fechas (sin incluir efectivo_inicial)
     pagos = db.query(models.Payment).options(
         joinedload(models.Payment.order)
     ).filter(
@@ -1437,14 +2541,12 @@ def _calcular_datos_corte(
 
     ventas_cobradas = sum(p.monto for p in pagos)
 
-    # 2. Calcular el costo proporcional de los productos cobrados en la semana
     costo_vendido = 0.0
     for p in pagos:
         if p.order and p.order.total_orden > 0:
             proporcion_costo = p.order.costo_total / p.order.total_orden
             costo_vendido += p.monto * proporcion_costo
 
-    # 3. Sumar gastos operativos de esa semana
     gastos = db.query(models.Expense).filter(
         models.Expense.fecha >= inicio_semana,
         models.Expense.fecha <= fin_semana,
@@ -1452,7 +2554,6 @@ def _calcular_datos_corte(
     ).all()
     gastos_negocio = sum(g.costo_total for g in gastos)
 
-    # 4. Calcular Ganancia Disponible y Porcentajes según Etapa 1 o Etapa 2
     ganancia_disp = max(0.0, ventas_cobradas - costo_vendido - gastos_negocio)
 
     if etapa == 1:
@@ -1495,7 +2596,7 @@ def calcular_corte_semanal(
     etapa: int = 1,
     efectivo_inicial: float = 0.0,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     calc = _calcular_datos_corte(inicio_semana, fin_semana, etapa, efectivo_inicial, db)
     return {
@@ -1519,7 +2620,7 @@ def calcular_corte_semanal(
 @app.get("/cortes-semanales", tags=["4. Corte Semanal"])
 def obtener_cortes_semanales(
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     return db.query(models.WeeklyCut).order_by(
         models.WeeklyCut.inicio_semana.desc(),
@@ -1529,9 +2630,9 @@ def obtener_cortes_semanales(
 
 @app.post("/cortes-semanales", tags=["4. Corte Semanal"])
 def guardar_corte_semanal(
-    data: WeeklyCutCreate,
+    data: schemas.WeeklyCutCreate,
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     calc = _calcular_datos_corte(
         data.inicio_semana,
@@ -1561,14 +2662,13 @@ def guardar_corte_semanal(
     return nuevo_corte
 
 
-# Fecha de arranque de la alcancía acumulativa (Semana 3: 9 Nov 2026).
 ALCANCIA_INICIO_FECHA = date(2026, 11, 9)
 
 
 @app.get("/alcancia-surtido", tags=["4. Corte Semanal"])
 def obtener_alcancia_surtido(
     db: Session = Depends(get_db),
-    _current_user: models.User = Depends(auth.get_current_user),
+    _current_user: models.User = Depends(auth.require_admin),
 ):
     cortes = db.query(models.WeeklyCut).filter(
         models.WeeklyCut.inicio_semana >= ALCANCIA_INICIO_FECHA
@@ -1579,7 +2679,6 @@ def obtener_alcancia_surtido(
         models.Expense.categoria == models.ExpenseCategory.COMPRA_MERCANCIA,
         models.Expense.fecha >= ALCANCIA_INICIO_FECHA,
     ).all()
-    # Solo se descuenta lo pagado con dinero del negocio/alcancía (monto_ventas), nunca la aportación personal
     total_gastado = sum(_obtener_montos_gasto(g)[0] for g in compras)
 
     saldo_disponible = total_acumulado - total_gastado

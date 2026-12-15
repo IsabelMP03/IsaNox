@@ -1,42 +1,59 @@
 import { Routes } from '@angular/router';
-import { DashboardComponent } from './pages/dashboard/dashboard.component';
-import { ApartadosComponent } from './pages/apartados/apartados.component';
-import { InventarioComponent } from './pages/inventario/inventario.component';
-import { GastosComponent } from './pages/gastos/gastos.component';
-import { LoginComponent } from './pages/login/login.component';
-import { authGuard, guestGuard } from './guards/auth.guard';
+import { adminGuard, clienteGuard, guestGuard } from './guards/auth.guard';
 
 export const routes: Routes = [
+  { path: '', redirectTo: 'login', pathMatch: 'full' },
+  {
+    path: 'tienda',
+    loadComponent: () =>
+      import('./pages/tienda/tienda.component').then((m) => m.TiendaComponent),
+    title: 'ISANOX Beauty — Catálogo y Apartados',
+  },
+  {
+    path: 'mis-apartados',
+    loadComponent: () =>
+      import('./pages/mis-apartados/mis-apartados.component').then(
+        (m) => m.MisApartadosComponent
+      ),
+    canActivate: [clienteGuard],
+    title: 'Mis Apartados — ISANOX Beauty',
+  },
   {
     path: 'login',
-    component: LoginComponent,
+    loadComponent: () =>
+      import('./pages/login/login.component').then((m) => m.LoginComponent),
     canActivate: [guestGuard],
     title: 'Iniciar Sesión — IsaNox POS',
   },
-  { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
   {
     path: 'dashboard',
-    component: DashboardComponent,
-    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/dashboard/dashboard.component').then((m) => m.DashboardComponent),
+    canActivate: [adminGuard],
     title: 'Corte Semanal — IsaNox POS',
   },
   {
     path: 'apartados',
-    component: ApartadosComponent,
-    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/apartados/apartados.component').then((m) => m.ApartadosComponent),
+    canActivate: [adminGuard],
     title: 'Punto de Venta y Apartados — IsaNox POS',
   },
   {
     path: 'inventario',
-    component: InventarioComponent,
-    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/inventario/inventario.component').then(
+        (m) => m.InventarioComponent
+      ),
+    canActivate: [adminGuard],
     title: 'Inventario — IsaNox POS',
   },
   {
     path: 'gastos',
-    component: GastosComponent,
-    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/gastos/gastos.component').then((m) => m.GastosComponent),
+    canActivate: [adminGuard],
     title: 'Gastos y Materia Prima — IsaNox POS',
   },
-  { path: '**', redirectTo: 'dashboard' },
+  { path: '**', redirectTo: 'login' },
 ];

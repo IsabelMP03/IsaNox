@@ -1,0 +1,178 @@
+@if (carrito.drawerAbierto()) {
+  <div class="drawer-backdrop" (click)="carrito.cerrarDrawer()"></div>
+}
+
+<aside class="cart-drawer" [class.open]="carrito.drawerAbierto()" aria-label="Carrito de apartados">
+  <div class="drawer-header">
+    <div>
+      <h2>Mi Carrito de Apartado</h2>
+      <span class="drawer-sub">
+        {{ carrito.totalPiezas() }} {{ carrito.totalPiezas() === 1 ? 'pieza seleccionada' : 'piezas seleccionadas' }}
+      </span>
+    </div>
+    <button
+      type="button"
+      class="drawer-close"
+      (click)="carrito.cerrarDrawer()"
+      aria-label="Cerrar carrito"
+    >
+      ×
+    </button>
+  </div>
+
+  <div class="drawer-body">
+    @if (carrito.items().length === 0) {
+      <div class="drawer-empty">
+        <div class="empty-orb">✦</div>
+        <h3>Tu apartado está vacío</h3>
+        <p>Explora el catálogo, elige tus tonos favoritos y agrégalos aquí.</p>
+        <button type="button" class="drawer-outline-btn" (click)="carrito.cerrarDrawer()">
+          Seguir explorando
+        </button>
+      </div>
+    } @else {
+      <!-- Lista de items -->
+      <div class="cart-items-list">
+        @for (item of carrito.items(); track item.cartKey) {
+          <article class="cart-item-card">
+            <div class="cart-thumb">
+              @if (item.imagen_url) {
+                <img [src]="item.imagen_url" [alt]="item.nombre" />
+              } @else {
+                <span>✦</span>
+              }
+            </div>
+
+            <div class="cart-item-info">
+              <div class="cart-item-top">
+                <strong>{{ item.nombre }}</strong>
+                <button
+                  type="button"
+                  class="remove-item-btn"
+                  (click)="carrito.eliminar(item.cartKey)"
+                  title="Eliminar"
+                  aria-label="Eliminar producto"
+                >
+                  ✕
+                </button>
+              </div>
+
+              @if (item.nombre_variante) {
+                <div class="cart-variant-pill">
+                  @if (item.color_hex) {
+                    <i class="swatch-mini" [style.backgroundColor]="item.color_hex"></i>
+                  }
+                  <span>{{ item.nombre_variante }}</span>
+                </div>
+              }
+
+              <div class="cart-item-bottom">
+                <div class="qty-stepper">
+                  <button
+                    type="button"
+                    (click)="carrito.decrementar(item.cartKey)"
+                    aria-label="Disminuir cantidad"
+                  >
+                    −
+                  </button>
+                  <span>{{ item.cantidad }}</span>
+                  <button
+                    type="button"
+                    (click)="carrito.incrementar(item.cartKey)"
+                    [disabled]="item.cantidad >= item.stock_maximo"
+                    aria-label="Aumentar cantidad"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <strong class="cart-subtotal">
+                  {{ item.cantidad * item.precio_venta | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
+              </div>
+            </div>
+          </article>
+        }
+      </div>
+
+      <!-- Sección Datos de Entrega -->
+      <section class="delivery-box">
+        <div class="delivery-header">
+          <span class="delivery-title">Datos de Entrega</span>
+          <label class="confirm-check-pill" [class.active]="entregaPorConfirmar()">
+            <input
+              type="checkbox"
+              [ngModel]="entregaPorConfirmar()"
+              (ngModelChange)="entregaPorConfirmar.set($event)"
+            />
+            <span>Dejar entrega por confirmar</span>
+          </label>
+        </div>
+
+        <p class="delivery-hint">
+          @if (entregaPorConfirmar()) {
+            Desmarca la casilla si ya sabes el día y lugar, o acuerda la entrega después en <strong>Mis Apartados</strong>.
+          } @else {
+            Indica la fecha aproximada y el punto donde prefieres recibir tu apartado.
+          }
+        </p>
+
+        <div class="delivery-inputs">
+          <div class="drawer-field" [class.field-disabled]="entregaPorConfirmar()">
+            <label>Fecha aproximada de entrega</label>
+            <app-custom-date-picker
+              [value]="fechaEntrega()"
+              [disabled]="entregaPorConfirmar()"
+              [openUp]="true"
+              placeholder="Elegir fecha de entrega"
+              (valueChange)="fechaEntrega.set($event)"
+            />
+          </div>
+
+          <div class="drawer-field" [class.field-disabled]="entregaPorConfirmar()">
+            <label for="drawerLugar">Punto o lugar de entrega</label>
+            <input
+              id="drawerLugar"
+              type="text"
+              placeholder="Ej. Estación / Punto medio / Chimalhuacán"
+              [disabled]="entregaPorConfirmar()"
+              [ngModel]="lugarEntrega()"
+              (ngModelChange)="lugarEntrega.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="drawer-field note-field">
+          <label for="drawerNota">Nota adicional (opcional)</label>
+          <input
+            id="drawerNota"
+            type="text"
+            placeholder="Ej. Pago en efectivo al entregar"
+            [ngModel]="observaciones()"
+            (ngModelChange)="observaciones.set($event)"
+          />
+        </div>
+      </section>
+    }
+  </div>
+
+  @if (carrito.items().length > 0) {
+    <div class="drawer-footer">
+      <div class="drawer-total-row">
+        <span>Total estimado</span>
+        <strong>{{ carrito.totalMonto() | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+      </div>
+      <p class="drawer-stock-note">
+        Tu solicitud quedará en revisión y apartaremos tus piezas al confirmarla.
+      </p>
+      <button
+        type="button"
+        class="btn-apartar-ahora"
+        (click)="apartarAhora()"
+        [disabled]="submitting()"
+      >
+        {{ submitting() ? 'Enviando solicitud...' : 'Apartar Ahora' }}
+      </button>
+    </div>
+  }
+</aside>

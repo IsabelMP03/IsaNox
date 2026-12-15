@@ -1,0 +1,92 @@
+<div
+  class="dp-wrapper"
+  [class.dp-light]="theme() === 'light'"
+  [class.dp-open]="open()"
+  [class.dp-disabled]="disabled()"
+>
+  <button
+    type="button"
+    class="dp-trigger"
+    [disabled]="disabled()"
+    [attr.aria-expanded]="open()"
+    (click)="toggle()"
+  >
+    <span class="dp-icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+        <line x1="16" y1="2" x2="16" y2="6"></line>
+        <line x1="8" y1="2" x2="8" y2="6"></line>
+        <line x1="3" y1="10" x2="21" y2="10"></line>
+      </svg>
+    </span>
+    <span class="dp-value" [class.dp-placeholder]="!formattedValue()">
+      {{ formattedValue() || placeholder() }}
+    </span>
+    <svg
+      class="dp-chevron"
+      [class.rotated]="open()"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="6 9 12 15 18 9"></polyline>
+    </svg>
+  </button>
+
+  @if (open() && !disabled()) {
+    <div class="dp-mobile-backdrop" (click)="open.set(false)"></div>
+    <div
+      class="dp-popover"
+      [class.dp-up]="openUp()"
+      [class.dp-align-right]="alignRight()"
+      role="dialog"
+      aria-label="Calendario"
+    >
+      <div class="dp-cal-header">
+        <button type="button" class="dp-nav-btn" (click)="prevMonth()" aria-label="Mes anterior">
+          ‹
+        </button>
+        <strong class="dp-month-title">{{ monthLabel() }}</strong>
+        <button type="button" class="dp-nav-btn" (click)="nextMonth()" aria-label="Mes siguiente">
+          ›
+        </button>
+      </div>
+
+      <div class="dp-weekdays">
+        @for (wd of weekDays; track wd) {
+          <span>{{ wd }}</span>
+        }
+      </div>
+
+      <div class="dp-days-grid">
+        @for (cell of daysGrid(); track cell.iso) {
+          <button
+            type="button"
+            class="dp-day"
+            [class.outside]="!cell.inMonth"
+            [class.today]="cell.isToday"
+            [class.selected]="cell.isSelected"
+            [class.past]="disablePast() && cell.isPast"
+            [disabled]="disablePast() && cell.isPast"
+            (click)="selectDay(cell)"
+          >
+            {{ cell.day }}
+          </button>
+        }
+      </div>
+
+      <div class="dp-cal-footer">
+        <button type="button" class="dp-today-btn" (click)="seleccionarHoy()">Hoy</button>
+        @if (value()) {
+          <button type="button" class="dp-clear-btn" (click)="limpiarFecha()">Limpiar</button>
+        }
+      </div>
+    </div>
+  }
+</div>

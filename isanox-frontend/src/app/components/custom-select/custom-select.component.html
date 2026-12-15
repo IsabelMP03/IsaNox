@@ -1,0 +1,71 @@
+<div
+  class="cs-wrapper"
+  [class.cs-dark]="theme() === 'dark'"
+  [class.cs-open]="open()"
+  [class.cs-disabled]="disabled()"
+>
+  <button
+    type="button"
+    class="cs-trigger"
+    [disabled]="disabled()"
+    [attr.aria-expanded]="open()"
+    [attr.aria-label]="ariaLabel()"
+    (click)="toggle()"
+  >
+    <span class="cs-value" [class.cs-placeholder]="!selectedLabel()">
+      {{ selectedLabel() || placeholder() }}
+    </span>
+    <svg
+      class="cs-chevron"
+      [class.rotated]="open()"
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="6 9 12 15 18 9"></polyline>
+    </svg>
+  </button>
+
+  @if (open()) {
+    <div class="cs-panel" role="listbox">
+      @if (options().length === 0) {
+        <div class="cs-empty">{{ emptyText() }}</div>
+      } @else {
+        @for (opt of options(); track opt.value) {
+          <button
+            type="button"
+            role="option"
+            class="cs-option"
+            [class.selected]="opt.value === value()"
+            [attr.aria-selected]="opt.value === value()"
+            (click)="selectOption(opt)"
+          >
+            <span class="cs-opt-label">{{ opt.label }}</span>
+            @if (opt.value === value()) {
+              <svg
+                class="cs-check"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            }
+          </button>
+        }
+      }
+    </div>
+  }
+</div>

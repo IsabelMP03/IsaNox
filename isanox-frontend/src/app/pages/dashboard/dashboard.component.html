@@ -91,24 +91,25 @@
   <article class="card controls-compact">
     <div class="controls-row">
       <div class="form-group">
-        <label class="form-label" for="inicioSemana">Desde</label>
-        <input
-          id="inicioSemana"
-          type="date"
-          class="form-control"
-          [ngModel]="inicioSemana()"
-          (ngModelChange)="inicioSemana.set($event); calcular()"
+        <label class="form-label">Desde</label>
+        <app-custom-date-picker
+          [value]="inicioSemana()"
+          [disablePast]="false"
+          theme="light"
+          placeholder="Inicio de semana"
+          (valueChange)="inicioSemana.set($event); calcular()"
         />
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="finSemana">Hasta</label>
-        <input
-          id="finSemana"
-          type="date"
-          class="form-control"
-          [ngModel]="finSemana()"
-          (ngModelChange)="finSemana.set($event); calcular()"
+        <label class="form-label">Hasta</label>
+        <app-custom-date-picker
+          [value]="finSemana()"
+          [disablePast]="false"
+          [alignRight]="true"
+          theme="light"
+          placeholder="Fin de semana"
+          (valueChange)="finSemana.set($event); calcular()"
         />
       </div>
     </div>
@@ -477,13 +478,14 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="compraFecha">Fecha de compra</label>
-            <input
-              id="compraFecha"
-              type="date"
-              class="form-control"
-              [ngModel]="compraFecha()"
-              (ngModelChange)="compraFecha.set($event)"
+            <label class="form-label">Fecha de compra</label>
+            <app-custom-date-picker
+              [value]="compraFecha()"
+              [disablePast]="false"
+              [alignRight]="true"
+              theme="light"
+              placeholder="Elegir fecha"
+              (valueChange)="compraFecha.set($event)"
             />
           </div>
         </div>

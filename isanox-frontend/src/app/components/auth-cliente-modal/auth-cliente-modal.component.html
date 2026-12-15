@@ -1,0 +1,171 @@
+@if (auth.authModalOpen()) {
+  <div class="store-modal-backdrop" (click)="cerrar()">
+    <div class="store-auth-card" (click)="$event.stopPropagation()">
+      <div class="auth-modal-top">
+        <div class="auth-brand-row">
+          <img src="Logo_reducido.png" alt="IsaNox" class="auth-mini-logo" />
+          <div>
+            <h2>ISANOX Beauty</h2>
+            <p>Accede para apartar y seguir tus pedidos</p>
+          </div>
+        </div>
+        <button type="button" class="auth-close-btn" (click)="cerrar()" aria-label="Cerrar">
+          ×
+        </button>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="auth-tab"
+          [class.active]="auth.authModalTab() === 'login'"
+          (click)="switchTab('login')"
+        >
+          Iniciar Sesión
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="auth-tab"
+          [class.active]="auth.authModalTab() === 'register'"
+          (click)="switchTab('register')"
+        >
+          Crear Cuenta
+        </button>
+      </div>
+
+      @if (error(); as err) {
+        <div class="store-alert-error">{{ err }}</div>
+      }
+
+      @if (auth.authModalTab() === 'login') {
+        <form (ngSubmit)="submitLogin()" class="store-form">
+          <div class="store-field">
+            <label for="modalLoginId">Teléfono (10 dígitos) o usuario</label>
+            <input
+              id="modalLoginId"
+              name="loginId"
+              type="text"
+              autocomplete="username"
+              placeholder="Ej. 5512345678"
+              [ngModel]="loginIdentificador()"
+              (ngModelChange)="onPhoneInput($event, 'login')"
+              required
+            />
+          </div>
+
+          <div class="store-field">
+            <label for="modalLoginPass">Contraseña</label>
+            <div class="pass-wrap">
+              <input
+                id="modalLoginPass"
+                name="loginPass"
+                [type]="showPassword() ? 'text' : 'password'"
+                autocomplete="current-password"
+                placeholder="Tu contraseña"
+                [ngModel]="loginPassword()"
+                (ngModelChange)="loginPassword.set($event)"
+                required
+              />
+              <button
+                type="button"
+                class="eye-btn"
+                (click)="showPassword.set(!showPassword())"
+                [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+              >
+                @if (showPassword()) {
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                  </svg>
+                } @else {
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                }
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="store-btn-primary" [disabled]="loading()">
+            {{ loading() ? 'Ingresando...' : 'Entrar y Continuar' }}
+          </button>
+        </form>
+      } @else {
+        <form (ngSubmit)="submitRegister()" class="store-form">
+          <div class="store-field">
+            <label for="modalRegNombre">Tu nombre *</label>
+            <input
+              id="modalRegNombre"
+              name="regNombre"
+              type="text"
+              autocomplete="name"
+              placeholder="Ej. Natalia López"
+              [ngModel]="regNombre()"
+              (ngModelChange)="regNombre.set($event)"
+              required
+            />
+          </div>
+
+          <div class="store-field">
+            <label for="modalRegTel">WhatsApp / Teléfono (10 dígitos) *</label>
+            <input
+              id="modalRegTel"
+              name="regTel"
+              type="tel"
+              inputmode="numeric"
+              maxlength="10"
+              placeholder="Ej. 5512345678"
+              [ngModel]="regTelefono()"
+              (ngModelChange)="onPhoneInput($event, 'register')"
+              required
+            />
+            <small>Lo usamos para avisarte cuando tu apartado quede aprobado.</small>
+          </div>
+
+          <div class="store-field">
+            <label for="modalRegPass">Crea una contraseña (mín. 4 caracteres) *</label>
+            <div class="pass-wrap">
+              <input
+                id="modalRegPass"
+                name="regPass"
+                [type]="showPassword() ? 'text' : 'password'"
+                autocomplete="new-password"
+                placeholder="Mínimo 4 caracteres"
+                [ngModel]="regPassword()"
+                (ngModelChange)="regPassword.set($event)"
+                required
+              />
+              <button
+                type="button"
+                class="eye-btn"
+                (click)="showPassword.set(!showPassword())"
+                [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+              >
+                @if (showPassword()) {
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                  </svg>
+                } @else {
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                }
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="store-btn-primary" [disabled]="loading()">
+            {{ loading() ? 'Creando cuenta...' : 'Crear Cuenta y Continuar' }}
+          </button>
+        </form>
+      }
+    </div>
+  </div>
+}

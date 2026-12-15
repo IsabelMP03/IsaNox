@@ -2,6 +2,19 @@
    ISANOX POS — IDENTIDAD VISUAL OFICIAL
    ========================================================== */
 :root {
+  /* Paleta oficial Tienda / Catálogo Público ISANOX */
+  --bg-main: #000000;
+  --bg-card: #2A2036;
+  --border-subtle: #48395B;
+  --accent-mid: #68557E;
+  --btn-primary: #87749E;
+  --btn-hover: #A592BC;
+  --badge-light: #C0AFD5;
+  --text-title: #FFFFFF;
+  --text-main: #F7F2FA;
+  --text-muted: #DBCEE9;
+
+  /* Paleta oficial POS Admin ISANOX */
   --color-obsidian: #000000;
   --color-deep-plum: #2A2036;
   --color-mystic-purple: #48395B;
@@ -442,14 +455,14 @@ h1, h2, h3, h4, p {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(42, 32, 54, 0.56);
-  backdrop-filter: blur(4px);
+  background: rgba(42, 32, 54, 0.58);
+  backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
   z-index: 1000;
-  animation: fadeIn 0.15s ease;
+  animation: fadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .modal-card {
@@ -463,6 +476,18 @@ h1, h2, h3, h4, p {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: modalSlideScale 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalSlideScale {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .modal-card.modal-lg {

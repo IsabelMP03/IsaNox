@@ -1,0 +1,251 @@
+<div class="mis-apartados-page">
+  <div class="mis-container">
+    <!-- Encabezado con acceso discreto a cambiar contraseña -->
+    <header class="mis-header">
+      <div>
+        <span class="mis-kicker">✦ Mi Cuenta ISANOX</span>
+        <h1>Mis Apartados y Pedidos</h1>
+        @if (auth.currentUser(); as user) {
+          <p class="mis-user-sub">{{ user.nombre }} · 📱 {{ user.telefono }}</p>
+        }
+      </div>
+
+      <div class="mis-header-actions">
+        <a routerLink="/tienda" class="btn-store-outline">← Volver al Catálogo</a>
+      </div>
+    </header>
+
+    @if (loading()) {
+      <div class="mis-state-card">Cargando tu historial de apartados...</div>
+    } @else if (pedidos().length === 0) {
+      <div class="mis-state-card">
+        <h3>Aún no tienes apartados registrados</h3>
+        <p>Explora el catálogo y aparta tus cosméticos favoritos con un solo toque.</p>
+        <a routerLink="/tienda" class="btn-store-primary">Ir al Catálogo</a>
+      </div>
+    } @else {
+      <section class="orders-stack">
+        @for (orden of pedidos(); track orden.id) {
+          @let isOpen = expandedOrderId() === orden.id;
+          <article class="mis-order-card" [class.expanded]="isOpen">
+            <!-- Encabezado siempre visible del acordeón -->
+            <div
+              class="order-head"
+              role="button"
+              tabindex="0"
+              [attr.aria-expanded]="isOpen"
+              (click)="toggleOrden(orden.id)"
+              (keydown.enter)="toggleOrden(orden.id)"
+              (keydown.space)="toggleOrden(orden.id); $event.preventDefault()"
+            >
+              <div class="order-head-left">
+                <div class="order-id-line">
+                  <h3>Apartado #{{ orden.id }}</h3>
+                  <span class="status-badge" [ngClass]="getEstadoClass(orden.estado)">
+                    {{ getEstadoLabel(orden.estado) }}
+                  </span>
+                </div>
+                <span class="order-date">
+                  {{ orden.fecha_creacion }} · {{ orden.items.length }}
+                  {{ orden.items.length === 1 ? 'producto' : 'productos' }}
+                </span>
+              </div>
+
+              <div class="order-head-right">
+                <div class="order-totals-top">
+                  <div class="tot-pair">
+                    <span>Total</span>
+                    <strong>{{ orden.total_orden | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                  </div>
+                  @if (orden.saldo_pendiente > 0 && orden.estado !== 'CANCELADO' && orden.estado !== 'Cancelado') {
+                    <div class="tot-pair saldo">
+                      <span>Restante</span>
+                      <strong>{{ orden.saldo_pendiente | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                    </div>
+                  }
+                </div>
+
+                <span class="accordion-chevron" [class.rotated]="isOpen" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </span>
+              </div>
+            </div>
+
+            <!-- Contenido desplegable animado (grid-template-rows 0fr <-> 1fr) -->
+            <div class="accordion-collapse" [class.open]="isOpen">
+              <div class="accordion-collapse-inner">
+                <div class="order-accordion-body">
+                  <!-- Lista de productos -->
+                  <div class="order-items-box">
+                    @for (item of orden.items; track item.id) {
+                      <div class="order-item-row">
+                        <div class="item-left">
+                          @if (catalogo.resolveImageUrl(item.product?.imagen_url); as imgUrl) {
+                            <img [src]="imgUrl" [alt]="item.product?.nombre || ''" class="item-thumb" />
+                          }
+                          <div>
+                            <strong>{{ item.cantidad }}× {{ item.product?.nombre || 'Producto' }}</strong>
+                            @if (item.variant) {
+                              <span class="item-var-badge">
+                                @if (getVariantDotColor(item.variant.nombre_variante, item.variant.color_hex); as dotHex) {
+                                  <span class="var-dot-mini" [style.background]="dotHex"></span>
+                                }
+                                {{ item.variant.nombre_variante }}
+                              </span>
+                            }
+                          </div>
+                        </div>
+                        <span class="item-price">
+                          {{ item.subtotal | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}
+                        </span>
+                      </div>
+                    }
+                  </div>
+
+                  <!-- Datos de entrega y abonos -->
+                  <div class="order-meta-grid">
+                    <div class="meta-box">
+                      <span class="meta-label">📍 Entrega</span>
+                      @if (orden.entrega_por_confirmar || (!orden.fecha_entrega && !orden.lugar_entrega)) {
+                        <p>Por confirmar (acordaremos fecha y punto de entrega contigo).</p>
+                      } @else {
+                        <p>
+                          @if (orden.fecha_entrega) {
+                            <strong>{{ orden.fecha_entrega }}</strong>
+                          }
+                          @if (orden.fecha_entrega && orden.lugar_entrega) {
+                            ·
+                          }
+                          @if (orden.lugar_entrega) {
+                            <span>{{ orden.lugar_entrega }}</span>
+                          }
+                        </p>
+                      }
+                    </div>
+
+                    <div class="meta-box">
+                      <span class="meta-label">💳 Abonos realizados ({{ orden.payments.length }})</span>
+                      @if (orden.payments.length === 0) {
+                        <p>Sin abonos registrados todavía.</p>
+                      } @else {
+                        @for (p of orden.payments; track p.id) {
+                          <div class="abono-line">
+                            <span>{{ p.fecha }}</span>
+                            <strong>{{ p.monto | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>
+                          </div>
+                        }
+                      }
+                    </div>
+                  </div>
+
+                  <!-- Botones de acción -->
+                  @if (puedeEditarEntrega(orden) || orden.estado === 'PENDIENTE_APROBACION') {
+                    <div class="order-footer-actions">
+                      @if (puedeEditarEntrega(orden)) {
+                        <button
+                          type="button"
+                          class="btn-store-outline"
+                          (click)="abrirModalEntrega(orden)"
+                        >
+                          Editar fecha / lugar de entrega
+                        </button>
+                      }
+
+                      @if (orden.estado === 'PENDIENTE_APROBACION') {
+                        <button
+                          type="button"
+                          class="btn-store-danger"
+                          (click)="cancelTarget.set(orden)"
+                        >
+                          Cancelar solicitud
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              </div>
+            </div>
+          </article>
+        }
+      </section>
+    }
+  </div>
+</div>
+
+<!-- Mini-Modal: Editar Entrega -->
+@if (entregaTarget(); as target) {
+  <div class="dark-modal-backdrop" (click)="entregaTarget.set(null)">
+    <div class="dark-modal-card" (click)="$event.stopPropagation()">
+      <div class="dark-modal-header">
+        <h3>Entrega del Apartado #{{ target.id }}</h3>
+        <button type="button" class="dark-close" (click)="entregaTarget.set(null)">×</button>
+      </div>
+
+      <div class="dark-modal-body">
+        <label class="toggle-line">
+          <input
+            type="checkbox"
+            [ngModel]="editPorConfirmar()"
+            (ngModelChange)="editPorConfirmar.set($event)"
+          />
+          <span>Dejar entrega por confirmar</span>
+        </label>
+
+        <div class="dark-field" [class.field-disabled]="editPorConfirmar()">
+          <label>Fecha preferida</label>
+          <app-custom-date-picker
+            [value]="editFechaEntrega()"
+            [disabled]="editPorConfirmar()"
+            placeholder="Elegir fecha preferida"
+            (valueChange)="editFechaEntrega.set($event)"
+          />
+        </div>
+
+        <div class="dark-field" [class.field-disabled]="editPorConfirmar()">
+          <label for="editEntLugar">Lugar o punto de entrega</label>
+          <input
+            id="editEntLugar"
+            type="text"
+            placeholder="Ej. Estación / Punto medio / Chimalhuacán"
+            [disabled]="editPorConfirmar()"
+            [ngModel]="editLugarEntrega()"
+            (ngModelChange)="editLugarEntrega.set($event)"
+          />
+        </div>
+      </div>
+
+      <div class="dark-modal-footer">
+        <button type="button" class="btn-store-subtle" (click)="entregaTarget.set(null)">Cancelar</button>
+        <button type="button" class="btn-store-primary" (click)="guardarEntrega()" [disabled]="savingEntrega()">
+          {{ savingEntrega() ? 'Guardando...' : 'Guardar Entrega' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Confirmación: Cancelar solicitud -->
+@if (cancelTarget(); as target) {
+  <div class="dark-modal-backdrop" (click)="cancelTarget.set(null)">
+    <div class="dark-modal-card" (click)="$event.stopPropagation()">
+      <div class="dark-modal-header">
+        <h3>Cancelar Solicitud #{{ target.id }}</h3>
+        <button type="button" class="dark-close" (click)="cancelTarget.set(null)">×</button>
+      </div>
+      <div class="dark-modal-body">
+        <p class="confirm-text">
+          ¿Seguro que deseas cancelar tu solicitud de apartado por
+          <strong>{{ target.total_orden | currency: 'MXN' : 'symbol-narrow' : '1.2-2' }}</strong>?
+        </p>
+      </div>
+      <div class="dark-modal-footer">
+        <button type="button" class="btn-store-subtle" (click)="cancelTarget.set(null)">Volver</button>
+        <button type="button" class="btn-store-danger" (click)="confirmarCancelacion()" [disabled]="cancelling()">
+          {{ cancelling() ? 'Cancelando...' : 'Sí, Cancelar' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

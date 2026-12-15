@@ -5,30 +5,53 @@ import { forkJoin, Observable, of } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { ToastService } from '../../services/toast.service';
 import { InventorySummary, Product, ProductVariant } from '../../models/isanox.models';
+import {
+  CustomSelectComponent,
+  CustomSelectOption,
+} from '../../components/custom-select/custom-select.component';
+import {
+  PALETA_COLORES_RAPIDA,
+  QuickColorSwatch,
+  resolverColorVariante,
+} from '../../utils/color.helper';
 
 type InventoryFilter = 'todos' | 'optimos' | 'stock_bajo' | 'costo_cero';
+
+const PRESENTACIONES_DEFAULT = [
+  'Por pieza',
+  'Medio paquete',
+  'Paquete completo',
+  'Media caja',
+  'Caja completa',
+];
 
 interface VariantDraft {
   id?: number;
   tempKey: string;
   nombre_variante: string;
+  color_hex: string | null;
   piezas_disponibles: number;
   piezas_apartadas?: number;
   piezas_vendidas?: number;
   originalNombre?: string;
   originalStock?: number;
+  originalColorHex?: string | null;
+  colorManual?: boolean;
 }
 
 @Component({
   selector: 'app-inventario',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, CustomSelectComponent],
   templateUrl: './inventario.component.html',
   styleUrl: './inventario.component.css',
 })
 export class InventarioComponent implements OnInit {
   readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
+
+  readonly paletaRapida: QuickColorSwatch[] = PALETA_COLORES_RAPIDA;
+  readonly presentacionesOpciones = PRESENTACIONES_DEFAULT;
 
   readonly resumen = signal<InventorySummary | null>(null);
   readonly productos = signal<Product[]>([]);
@@ -52,6 +75,68 @@ export class InventarioComponent implements OnInit {
     };
   });
 
+  // Categorías dinámicas (sin lista hardcodeada) y subcategorías dependientes por categoría
+  readonly categoriasPersonalizadas = signal<string[]>([]);
+  readonly subcategoriasPorCategoriaPersonalizadas = signal<Record<string, string[]>>({});
+
+  readonly categoriasDisponibles = computed(() => {
+    const map = new Map<string, string>();
+    for (const p of this.productos()) {
+      const cat = (p.categoria || '').trim();
+      if (cat) {
+        const key = this.normalizarClave(cat);
+        if (!map.has(key)) map.set(key, cat);
+      }
+    }
+    for (const c of this.categoriasPersonalizadas()) {
+      const cat = c.trim();
+      if (cat) {
+        const key = this.normalizarClave(cat);
+        if (!map.has(key)) map.set(key, cat);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.localeCompare(b, 'es', { sensitivity: 'base' })
+    );
+  });
+
+  readonly categoriaSelectOptions = computed<CustomSelectOption[]>(() =>
+    this.categoriasDisponibles().map((c) => ({ value: c, label: c }))
+  );
+
+  readonly subcategoriasDisponibles = computed(() => {
+    const catKey = this.normalizarClave(this.formCategoria());
+    if (!catKey) return [];
+
+    const map = new Map<string, string>();
+    for (const p of this.productos()) {
+      const pCatKey = this.normalizarClave(p.categoria || '');
+      const sub = (p.subcategoria || '').trim();
+      if (pCatKey === catKey && sub) {
+        const sKey = this.normalizarClave(sub);
+        if (!map.has(sKey)) map.set(sKey, sub);
+      }
+    }
+
+    const extras = this.subcategoriasPorCategoriaPersonalizadas()[catKey] || [];
+    for (const s of extras) {
+      const sub = s.trim();
+      if (sub) {
+        const sKey = this.normalizarClave(sub);
+        if (!map.has(sKey)) map.set(sKey, sub);
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) =>
+      a.localeCompare(b, 'es', { sensitivity: 'base' })
+    );
+  });
+
+  readonly subcategoriaSelectOptions = computed<CustomSelectOption[]>(() => [
+    { value: '', label: 'Sin subcategoría' },
+    ...this.subcategoriasDisponibles().map((s) => ({ value: s, label: s })),
+  ]);
+
   readonly productosFiltrados = computed(() => {
     const q = this.busqueda().trim().toLowerCase();
     const f = this.filtro();
@@ -68,7 +153,9 @@ export class InventarioComponent implements OnInit {
         );
         return (
           p.nombre.toLowerCase().includes(q) ||
-          (p.presentacion || '').toLowerCase().includes(q) ||
+          (p.categoria || '').toLowerCase().includes(q) ||
+          (p.subcategoria || '').toLowerCase().includes(q) ||
+          (p.presentacion_compra || p.presentacion || '').toLowerCase().includes(q) ||
           matchVariante
         );
       });
@@ -81,11 +168,19 @@ export class InventarioComponent implements OnInit {
   readonly modalError = signal<string | null>(null);
 
   readonly formNombre = signal('');
-  readonly formPresentacion = signal('Paquete completo');
+  readonly formCategoria = signal('');
+  readonly formSubcategoria = signal('');
+  readonly formPresentacionCompra = signal('Paquete completo');
   readonly formPrecioPublico = signal<number>(0);
   readonly formPrecioPaquete = signal<number>(0);
   readonly formPiezasPorPaquete = signal<number>(1);
   readonly formPiezasDisponibles = signal<number>(0);
+
+  // Inputs rápidos "+ Nueva" para categoría y subcategoría
+  readonly addingNewCategoria = signal(false);
+  readonly nuevaCategoriaInput = signal('');
+  readonly addingNewSubcategoria = signal(false);
+  readonly nuevaSubcategoriaInput = signal('');
 
   // Variantes dinámicas en el modal
   readonly variantDrafts = signal<VariantDraft[]>([]);
@@ -100,7 +195,10 @@ export class InventarioComponent implements OnInit {
   readonly stockTotalCalculado = computed(() => {
     const drafts = this.variantDrafts();
     if (drafts.length > 0) {
-      return drafts.reduce((sum, v) => sum + Math.max(0, Math.floor(Number(v.piezas_disponibles) || 0)), 0);
+      return drafts.reduce(
+        (sum, v) => sum + Math.max(0, Math.floor(Number(v.piezas_disponibles) || 0)),
+        0
+      );
     }
     return Math.max(0, Math.floor(Number(this.formPiezasDisponibles()) || 0));
   });
@@ -146,6 +244,10 @@ export class InventarioComponent implements OnInit {
     return this.api.getImageUrl(prod.imagen_url);
   }
 
+  getVariantColorDot(v: ProductVariant): string | null {
+    return resolverColorVariante(v.nombre_variante, v.color_hex);
+  }
+
   onQuickPhotoSelected(prod: Product, event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -183,14 +285,65 @@ export class InventarioComponent implements OnInit {
     });
   }
 
+  // ---- Selección dependiente y creación rápida de Categoría / Subcategoría ----
+  onCategoriaChange(nuevaCat: string): void {
+    this.formCategoria.set(nuevaCat);
+    const subActual = this.formSubcategoria().trim();
+    if (subActual) {
+      const validas = this.subcategoriasDisponibles().map((s) => this.normalizarClave(s));
+      if (!validas.includes(this.normalizarClave(subActual))) {
+        this.formSubcategoria.set('');
+      }
+    }
+  }
+
+  confirmarNuevaCategoria(): void {
+    const nueva = this.nuevaCategoriaInput().trim();
+    if (!nueva) {
+      this.addingNewCategoria.set(false);
+      return;
+    }
+    this.categoriasPersonalizadas.update((list) => [...list, nueva]);
+    this.onCategoriaChange(nueva);
+    this.nuevaCategoriaInput.set('');
+    this.addingNewCategoria.set(false);
+  }
+
+  confirmarNuevaSubcategoria(): void {
+    const nueva = this.nuevaSubcategoriaInput().trim();
+    if (!nueva) {
+      this.addingNewSubcategoria.set(false);
+      return;
+    }
+    const catKey = this.normalizarClave(this.formCategoria());
+    if (!catKey) {
+      this.toast.info('Selecciona o crea primero una categoría antes de agregar una subcategoría.');
+      return;
+    }
+    this.subcategoriasPorCategoriaPersonalizadas.update((map) => ({
+      ...map,
+      [catKey]: [...(map[catKey] || []), nueva],
+    }));
+    this.formSubcategoria.set(nueva);
+    this.nuevaSubcategoriaInput.set('');
+    this.addingNewSubcategoria.set(false);
+  }
+
   abrirModalNuevo(): void {
     this.editingProduct.set(null);
     this.formNombre.set('');
-    this.formPresentacion.set('Paquete completo');
+    const existentes = this.categoriasDisponibles();
+    this.formCategoria.set(existentes.length > 0 ? existentes[0] : '');
+    this.formSubcategoria.set('');
+    this.formPresentacionCompra.set('Paquete completo');
     this.formPrecioPublico.set(0);
     this.formPrecioPaquete.set(0);
     this.formPiezasPorPaquete.set(12);
     this.formPiezasDisponibles.set(0);
+    this.addingNewCategoria.set(false);
+    this.nuevaCategoriaInput.set('');
+    this.addingNewSubcategoria.set(false);
+    this.nuevaSubcategoriaInput.set('');
     this.variantDrafts.set([]);
     this.removedVariantIds.set([]);
     this.modalPhotoFile.set(null);
@@ -202,21 +355,32 @@ export class InventarioComponent implements OnInit {
   abrirModalEditar(prod: Product): void {
     this.editingProduct.set(prod);
     this.formNombre.set(prod.nombre);
-    this.formPresentacion.set(prod.presentacion || 'Paquete completo');
+    this.formCategoria.set((prod.categoria || '').trim());
+    this.formSubcategoria.set((prod.subcategoria || '').trim());
+    this.formPresentacionCompra.set(
+      prod.presentacion_compra || prod.presentacion || 'Paquete completo'
+    );
     this.formPrecioPublico.set(prod.precio_publico);
     this.formPrecioPaquete.set(prod.precio_paquete);
     this.formPiezasPorPaquete.set(prod.piezas_por_paquete || 1);
     this.formPiezasDisponibles.set(prod.piezas_disponibles);
+    this.addingNewCategoria.set(false);
+    this.nuevaCategoriaInput.set('');
+    this.addingNewSubcategoria.set(false);
+    this.nuevaSubcategoriaInput.set('');
     this.variantDrafts.set(
       (prod.variants || []).map((v: ProductVariant) => ({
         id: v.id,
         tempKey: `existing-${v.id}`,
         nombre_variante: v.nombre_variante,
+        color_hex: v.color_hex || null,
         piezas_disponibles: v.piezas_disponibles,
         piezas_apartadas: v.piezas_apartadas,
         piezas_vendidas: v.piezas_vendidas,
         originalNombre: v.nombre_variante,
         originalStock: v.piezas_disponibles,
+        originalColorHex: v.color_hex || null,
+        colorManual: Boolean(v.color_hex),
       }))
     );
     this.removedVariantIds.set([]);
@@ -246,14 +410,40 @@ export class InventarioComponent implements OnInit {
       {
         tempKey: `new-${this.draftCounter}`,
         nombre_variante: '',
+        color_hex: null,
         piezas_disponibles: 1,
+        colorManual: false,
       },
     ]);
   }
 
   actualizarNombreVariante(tempKey: string, nombre: string): void {
     this.variantDrafts.update((list) =>
-      list.map((v) => (v.tempKey === tempKey ? { ...v, nombre_variante: nombre } : v))
+      list.map((v) => {
+        if (v.tempKey !== tempKey) return v;
+        const autoHex = !v.colorManual ? resolverColorVariante(nombre, null) : v.color_hex;
+        return {
+          ...v,
+          nombre_variante: nombre,
+          color_hex: autoHex,
+        };
+      })
+    );
+  }
+
+  actualizarColorVariante(tempKey: string, hex: string): void {
+    this.variantDrafts.update((list) =>
+      list.map((v) =>
+        v.tempKey === tempKey ? { ...v, color_hex: hex, colorManual: true } : v
+      )
+    );
+  }
+
+  limpiarColorVariante(tempKey: string): void {
+    this.variantDrafts.update((list) =>
+      list.map((v) =>
+        v.tempKey === tempKey ? { ...v, color_hex: null, colorManual: true } : v
+      )
     );
   }
 
@@ -284,13 +474,14 @@ export class InventarioComponent implements OnInit {
       return;
     }
 
-    // Validar nombres de variantes no vacíos y sin duplicados
     const drafts = this.variantDrafts();
     const seen = new Set<string>();
     for (const d of drafts) {
       const cleanName = d.nombre_variante.trim();
       if (!cleanName) {
-        this.modalError.set('Escribe un nombre para cada color o modelo agregado (o elimina la fila vacía).');
+        this.modalError.set(
+          'Escribe un nombre para cada color o modelo agregado (o elimina la fila vacía).'
+        );
         return;
       }
       const key = cleanName.toLowerCase();
@@ -301,6 +492,10 @@ export class InventarioComponent implements OnInit {
       seen.add(key);
     }
 
+    const categoria = this.formCategoria().trim() || 'General';
+    const subcategoria = this.formSubcategoria().trim() || null;
+    const presentacionCompra = this.formPresentacionCompra().trim() || 'Paquete completo';
+
     const editando = this.editingProduct();
     const fotoPendiente = this.modalPhotoFile();
     this.saving.set(true);
@@ -309,13 +504,17 @@ export class InventarioComponent implements OnInit {
       this.api
         .createProducto({
           nombre,
-          presentacion: this.formPresentacion().trim() || 'Paquete completo',
+          categoria,
+          subcategoria,
+          presentacion: presentacionCompra,
+          presentacion_compra: presentacionCompra,
           precio_publico: Number(this.formPrecioPublico()) || 0,
           precio_paquete: Number(this.formPrecioPaquete()) || 0,
           piezas_por_paquete: pzasPaq,
           piezas_disponibles: this.stockTotalCalculado(),
           variantes: drafts.map((d) => ({
             nombre_variante: d.nombre_variante.trim(),
+            color_hex: d.color_hex || null,
             piezas_disponibles: Math.max(0, Math.floor(Number(d.piezas_disponibles) || 0)),
           })),
         })
@@ -339,11 +538,13 @@ export class InventarioComponent implements OnInit {
           },
         });
     } else {
-      // Editar producto base + operaciones de variantes + foto opcional
       this.api
         .updateProducto(editando.id, {
           nombre,
-          presentacion: this.formPresentacion().trim(),
+          categoria,
+          subcategoria: subcategoria ?? '',
+          presentacion: presentacionCompra,
+          presentacion_compra: presentacionCompra,
           precio_publico: Number(this.formPrecioPublico()) || 0,
           precio_paquete: Number(this.formPrecioPaquete()) || 0,
           piezas_por_paquete: pzasPaq,
@@ -360,20 +561,24 @@ export class InventarioComponent implements OnInit {
             for (const d of drafts) {
               const cleanName = d.nombre_variante.trim();
               const cleanStock = Math.max(0, Math.floor(Number(d.piezas_disponibles) || 0));
+              const cleanHex = d.color_hex || null;
               if (!d.id) {
                 ops.push(
                   this.api.createVariante(editando.id, {
                     nombre_variante: cleanName,
+                    color_hex: cleanHex,
                     piezas_disponibles: cleanStock,
                   })
                 );
               } else if (
                 cleanName !== d.originalNombre ||
-                cleanStock !== d.originalStock
+                cleanStock !== d.originalStock ||
+                cleanHex !== (d.originalColorHex || null)
               ) {
                 ops.push(
                   this.api.updateVariante(d.id, {
                     nombre_variante: cleanName,
+                    color_hex: cleanHex ?? '',
                     piezas_disponibles: cleanStock,
                   })
                 );
@@ -414,5 +619,13 @@ export class InventarioComponent implements OnInit {
     this.showModal.set(false);
     this.toast.success(mensaje);
     this.cargarInventario();
+  }
+
+  private normalizarClave(texto: string): string {
+    return texto
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
   }
 }

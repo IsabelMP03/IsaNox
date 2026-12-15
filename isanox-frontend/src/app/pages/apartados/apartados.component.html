@@ -33,8 +33,61 @@
     <span class="kpi-value">{{ resumen().totalClientas }}</span>
     <span class="kpi-helper">Perfiles homologados sin duplicados</span>
   </article>
+
+  <article
+    class="kpi-card web-inbox-kpi"
+    [class.has-pending]="solicitudesPendientes().length > 0"
+    role="button"
+    tabindex="0"
+    (click)="vistaActiva.set('solicitudes_web')"
+    (keydown.enter)="vistaActiva.set('solicitudes_web')"
+  >
+    <span class="kpi-label">Apartados Pendientes (Web)</span>
+    <span class="kpi-value">{{ solicitudesPendientes().length }}</span>
+    <span class="kpi-helper">
+      {{ solicitudesPendientes().length > 0 ? 'Clic para revisar, editar o aprobar por WhatsApp' : 'Sin solicitudes por aprobar' }}
+    </span>
+  </article>
 </section>
 
+<!-- Selector de pestaña: Clientas POS vs Apartados Pendientes (Web) -->
+<div class="view-tabs">
+  <button
+    type="button"
+    class="view-tab"
+    [class.active]="vistaActiva() === 'clientas'"
+    (click)="vistaActiva.set('clientas')"
+  >
+    Clientas y Pedidos ({{ resumen().totalClientas }})
+  </button>
+  <button
+    type="button"
+    class="view-tab"
+    [class.active]="vistaActiva() === 'solicitudes_web'"
+    (click)="vistaActiva.set('solicitudes_web')"
+  >
+    Apartados Pendientes
+    @if (solicitudesPendientes().length > 0) {
+      <span class="tab-badge-count">{{ solicitudesPendientes().length }}</span>
+    } @else {
+      <span class="tab-badge-zero">0</span>
+    }
+  </button>
+</div>
+
+<!-- =======================================================
+     BANDEJA: APARTADOS PENDIENTES DE APROBACIÓN (WEB)
+     ======================================================= -->
+@if (vistaActiva() === 'solicitudes_web') {
+  <app-admin-apartados-pendientes
+    [solicitudes]="solicitudesPendientes()"
+    [productos]="productos()"
+    [loading]="loadingSolicitudes()"
+    (actualizado)="cargarDatos()"
+  />
+}
+
+@if (vistaActiva() === 'clientas') {
 <!-- Barra de filtros y búsqueda -->
 <section class="card toolbar-card">
   <div class="toolbar">
@@ -113,6 +166,9 @@
                 @if (clienta.telefono) {
                   <span class="client-phone">{{ clienta.telefono }}</span>
                 }
+                @if (getCuentaWeb(clienta.id)) {
+                  <span class="badge badge-web">Cuenta Web</span>
+                }
               </div>
               <div class="client-summary">
                 <span>{{ getResumenPedidosTexto(clienta) }}</span>
@@ -132,6 +188,18 @@
               </div>
             } @else {
               <span class="badge badge-success">Al corriente</span>
+            }
+
+            @if (getCuentaWeb(clienta.id); as cuentaWeb) {
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                title="Generar nueva contraseña temporal y enviar por WhatsApp"
+                [disabled]="resettingUserId() === cuentaWeb.id"
+                (click)="restablecerClaveCliente(cuentaWeb, $event)"
+              >
+                {{ resettingUserId() === cuentaWeb.id ? 'Generando...' : 'Restablecer clave' }}
+              </button>
             }
 
             <button
@@ -160,7 +228,7 @@
                 <div
                   class="order-accordion-item"
                   [class.open]="expandedOrderId() === pedido.id"
-                  [class.cancelled]="pedido.estado === 'Cancelado'"
+                  [class.cancelled]="isEstadoCancelado(pedido.estado)"
                 >
                   <div
                     class="order-summary-row"
@@ -171,15 +239,19 @@
                   >
                     <div class="order-summary-left">
                       <span class="order-num">Pedido #{{ pedido.id }}</span>
+                      @if (pedido.origen === 'TIENDA_WEB') {
+                        <span class="badge badge-web">Web</span>
+                      }
                       <span class="dot-sep">·</span>
                       <span class="order-date">{{ formatFechaCorta(pedido.fecha_creacion) }}</span>
                       <span
                         class="badge"
-                        [class.badge-warning]="pedido.estado === 'Pendiente'"
-                        [class.badge-success]="pedido.estado === 'Liquidado'"
-                        [class.badge-danger]="pedido.estado === 'Cancelado'"
+                        [class.badge-pending-web]="pedido.estado === 'PENDIENTE_APROBACION'"
+                        [class.badge-warning]="isEstadoPendienteActivo(pedido.estado)"
+                        [class.badge-success]="isEstadoCompletado(pedido.estado)"
+                        [class.badge-danger]="isEstadoCancelado(pedido.estado)"
                       >
-                        {{ pedido.estado }}
+                        {{ etiquetaEstado(pedido.estado) }}
                       </span>
                       <span class="order-items-count">
                         {{ pedido.items.length }} {{ pedido.items.length === 1 ? 'producto' : 'productos' }}
@@ -206,10 +278,21 @@
                   <!-- SEGUNDO DESPLIEGUE: DETALLE COMPLETO DEL PEDIDO -->
                   @if (expandedOrderId() === pedido.id) {
                     <div class="order-detail-body">
-                      @if (pedido.fecha_limite || pedido.observaciones) {
+                      @if (pedido.fecha_limite || pedido.observaciones || pedido.fecha_entrega || pedido.lugar_entrega || pedido.origen === 'TIENDA_WEB') {
                         <div class="order-extra-meta">
                           @if (pedido.fecha_limite) {
                             <span>Fecha límite: <strong>{{ pedido.fecha_limite }}</strong></span>
+                          }
+                          @if (pedido.origen === 'TIENDA_WEB' && pedido.entrega_por_confirmar) {
+                            <span>Entrega: <strong>Por confirmar</strong></span>
+                          } @else if (pedido.fecha_entrega || pedido.lugar_entrega) {
+                            <span>
+                              Entrega:
+                              <strong>{{ pedido.fecha_entrega || 'Sin fecha' }}</strong>
+                              @if (pedido.lugar_entrega) {
+                                · {{ pedido.lugar_entrega }}
+                              }
+                            </span>
                           }
                           @if (pedido.observaciones) {
                             <span>Nota: <em>{{ pedido.observaciones }}</em></span>
@@ -284,7 +367,17 @@
                           </div>
                         </div>
 
-                        @if (pedido.estado === 'Pendiente') {
+                        @if (pedido.estado === 'PENDIENTE_APROBACION') {
+                          <div class="action-group">
+                            <button
+                              type="button"
+                              class="btn btn-primary btn-sm"
+                              (click)="vistaActiva.set('solicitudes_web'); $event.stopPropagation()"
+                            >
+                              Revisar en Solicitudes Web
+                            </button>
+                          </div>
+                        } @else if (isEstadoPendienteActivo(pedido.estado)) {
                           <div class="action-group">
                             <button
                               type="button"
@@ -299,6 +392,14 @@
                               (click)="abrirModalAgregarProductos(pedido, $event)"
                             >
                               + Productos
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-sm"
+                              [disabled]="entregandoId() === pedido.id"
+                              (click)="marcarEntregado(pedido, $event)"
+                            >
+                              {{ entregandoId() === pedido.id ? 'Guardando...' : 'Entregado' }}
                             </button>
                             <button
                               type="button"
@@ -320,6 +421,7 @@
       </article>
     }
   </section>
+}
 }
 
 <!-- =======================================================
@@ -383,13 +485,14 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="fechaLimite">Fecha límite apartado</label>
-            <input
-              id="fechaLimite"
-              type="date"
-              class="form-control"
-              [ngModel]="fechaLimite()"
-              (ngModelChange)="fechaLimite.set($event)"
+            <label class="form-label">Fecha límite apartado</label>
+            <app-custom-date-picker
+              [value]="fechaLimite()"
+              [disablePast]="false"
+              [alignRight]="true"
+              theme="light"
+              placeholder="Sin fecha límite"
+              (valueChange)="fechaLimite.set($event)"
             />
           </div>
         </div>
@@ -658,13 +761,14 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="abonoFecha">Fecha del cobro</label>
-            <input
-              id="abonoFecha"
-              type="date"
-              class="form-control"
-              [ngModel]="abonoFecha()"
-              (ngModelChange)="abonoFecha.set($event)"
+            <label class="form-label">Fecha del cobro</label>
+            <app-custom-date-picker
+              [value]="abonoFecha()"
+              [disablePast]="false"
+              [alignRight]="true"
+              theme="light"
+              placeholder="Elegir fecha"
+              (valueChange)="abonoFecha.set($event)"
             />
           </div>
         </div>
@@ -949,6 +1053,54 @@
         >
           {{ submittingAddItems() ? 'Guardando...' : 'Sumar al Apartado' }}
         </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- =======================================================
+     MODAL: CONTRASEÑA TEMPORAL RESTABLECIDA
+     ======================================================= -->
+@if (resetResult(); as res) {
+  <div class="modal-backdrop" (click)="resetResult.set(null)">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Clave Temporal Generada</h3>
+        <button type="button" class="modal-close" (click)="resetResult.set(null)">×</button>
+      </div>
+      <div class="modal-body">
+        <p>
+          Nueva contraseña temporal para <strong>{{ res.cliente_nombre }}</strong>
+          @if (res.cliente_telefono) {
+            ({{ res.cliente_telefono }})
+          }:
+        </p>
+        <div class="temp-pass-box">
+          <code>{{ res.password_temporal }}</code>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            (click)="copiarClaveTemporal(res.password_temporal)"
+          >
+            Copiar
+          </button>
+        </div>
+        <p class="cancel-hint">
+          Esta clave se muestra una sola vez. La clienta puede cambiarla desde "Mis Apartados".
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="resetResult.set(null)">Cerrar</button>
+        @if (res.whatsapp_url) {
+          <a
+            [href]="res.whatsapp_url"
+            target="_blank"
+            rel="noopener"
+            class="btn btn-primary"
+          >
+            Enviar por WhatsApp
+          </a>
+        }
       </div>
     </div>
   </div>

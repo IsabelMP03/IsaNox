@@ -4,6 +4,11 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { ToastService } from '../../services/toast.service';
 import {
+  CustomSelectComponent,
+  CustomSelectOption,
+} from '../../components/custom-select/custom-select.component';
+import { CustomDatePickerComponent } from '../../components/custom-date-picker/custom-date-picker.component';
+import {
   EXPENSE_CATEGORIES,
   Expense,
   ExpenseCategory,
@@ -15,7 +20,7 @@ type OrigenDinero = 'personal' | 'negocio' | 'mixto';
 @Component({
   selector: 'app-gastos',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, CustomSelectComponent, CustomDatePickerComponent],
   templateUrl: './gastos.component.html',
   styleUrl: './gastos.component.css',
 })
@@ -24,6 +29,10 @@ export class GastosComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   readonly categorias = EXPENSE_CATEGORIES;
+  readonly categoriaOptions: CustomSelectOption[] = EXPENSE_CATEGORIES.map((c) => ({
+    value: c,
+    label: c,
+  }));
   readonly gastos = signal<Expense[]>([]);
   readonly resumen = signal<ExpenseSummary>({
     total_aportacion_personal: 0,
@@ -116,6 +125,14 @@ export class GastosComponent implements OnInit {
         this.toast.error('No se pudo cargar el historial de gastos desde la API.');
       },
     });
+  }
+
+  onCategoriaSelect(val: string): void {
+    this.onCategoriaChange(val as ExpenseCategory);
+  }
+
+  onEditCategoriaSelect(val: string): void {
+    this.editCategoria.set(val as ExpenseCategory);
   }
 
   onCategoriaChange(cat: ExpenseCategory): void {
